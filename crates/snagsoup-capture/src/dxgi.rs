@@ -64,6 +64,15 @@ impl DxgiCapturer {
                 Err(_) => break,
             };
 
+            // Skip software / WARP basic render adapters (e.g. headless Hyper-V / CI VMs)
+            // where `DuplicateOutput` can fault inside software driver stacks.
+            if let Ok(ad_desc) = unsafe { adapter1.GetDesc1() } {
+                const DXGI_ADAPTER_FLAG_SOFTWARE_BITS: u32 = 2;
+                if (ad_desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE_BITS) != 0 {
+                    continue;
+                }
+            }
+
             let Ok(adapter_base) = adapter1.cast::<IDXGIAdapter>() else {
                 continue;
             };

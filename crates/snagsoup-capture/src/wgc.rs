@@ -40,24 +40,16 @@ use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
-use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::core::{Interface, factory};
 
-struct RoGuard(bool);
-
-impl RoGuard {
-    fn init() -> Self {
-        let ok = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
-        Self(ok)
+fn ensure_thread_winrt_mta() {
+    thread_local! {
+        static WINRT_MTA: () = {
+            let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        };
     }
-}
-
-impl Drop for RoGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { RoUninitialize() };
-        }
-    }
+    WINRT_MTA.with(|_| {});
 }
 
 struct PooledWgcDevice {
@@ -156,7 +148,7 @@ fn checkin_wgc_device(dev: PooledWgcDevice) {
 /// Pre-warm `count` reusable WGC `ID3D11Device` instances in the background.
 pub fn prewarm_wgc_device_pool(count: usize) {
     let target = count.clamp(1, 4);
-    let _ = RoGuard::init();
+    ensure_thread_winrt_mta();
     let mut created = Vec::with_capacity(target);
     for _ in 0..target {
         if let Ok(dev) = create_pooled_wgc_device() {
@@ -183,8 +175,6 @@ pub struct WgcMonitorSession {
     live_slot: Arc<(Mutex<LiveFrameSlot>, Condvar)>,
     last_seen_seq: u64,
     min_snapshot_seq: u64,
-    // MUST be the last field so `RoUninitialize()` runs AFTER all WinRT/COM objects drop!
-    _ro_guard: RoGuard,
 }
 
 impl WgcMonitorSession {
@@ -194,14 +184,13 @@ impl WgcMonitorSession {
             return Err(CaptureError::InvalidBounds);
         }
 
-        let ro_guard = RoGuard::init();
-        Self::start_inner(hmonitor, capture_cursor, ro_guard)
+        ensure_thread_winrt_mta();
+        Self::start_inner(hmonitor, capture_cursor)
     }
 
     fn start_inner(
         hmonitor: isize,
         capture_cursor: bool,
-        ro_guard: RoGuard,
     ) -> Result<Self, CaptureError> {
         let dev = checkout_wgc_device()?;
 
@@ -326,7 +315,6 @@ impl WgcMonitorSession {
             live_slot,
             last_seen_seq: 0,
             min_snapshot_seq: 1,
-            _ro_guard: ro_guard,
         })
     }
 
@@ -655,6 +643,7 @@ pub fn capture_monitor_wgc_bgra_timeout(
     let started = Instant::now();
 
     if let Some(mut warm) = checkout_ring_session(hmonitor, capture_cursor) {
+        ensure_thread_winrt_mta();
         if let Ok((width, height, bgra)) = warm.acquire_snapshot_bgra(timeout_ms, 28) {
             if width == expected_w && height == expected_h {
                 checkin_ring_session(hmonitor, capture_cursor, warm);
