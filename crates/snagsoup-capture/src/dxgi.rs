@@ -64,11 +64,15 @@ impl DxgiCapturer {
                 Err(_) => break,
             };
 
-            // Skip software / WARP basic render adapters (e.g. headless Hyper-V / CI VMs)
-            // where `DuplicateOutput` can fault inside software driver stacks.
+            // Skip Microsoft software / Hyper-V / Basic Display adapters (`VendorId == 0x1414` or
+            // `DXGI_ADAPTER_FLAG_SOFTWARE`), where `IDXGIOutput1::DuplicateOutput` can fault with
+            // `STATUS_ACCESS_VIOLATION` inside headless Server / Hyper-V / RDP display stacks.
             if let Ok(ad_desc) = unsafe { adapter1.GetDesc1() } {
                 const DXGI_ADAPTER_FLAG_SOFTWARE_BITS: u32 = 2;
-                if (ad_desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE_BITS) != 0 {
+                const MICROSOFT_VENDOR_ID: u32 = 0x1414;
+                if (ad_desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE_BITS) != 0
+                    || ad_desc.VendorId == MICROSOFT_VENDOR_ID
+                {
                     continue;
                 }
             }
