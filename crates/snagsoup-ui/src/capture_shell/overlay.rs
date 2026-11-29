@@ -1056,6 +1056,28 @@ fn open_overlay_windows_internal(
             all_handles.borrow_mut().push(handle.into());
         }
     }
+
+    // Re-assert foreground & `HWND_TOPMOST` on the cursor monitor's overlay window after all monitor
+    // overlays finish opening (and once 45ms later in case Windows Start Menu was mid-open animation)
+    // so `StartMenuExperienceHost` (`ZBID_IMMERSIVE_MOGO`) always light-dismisses behind our frozen frame.
+    let primary_hwnd_opt = all_hwnds.borrow().first().copied();
+    if let Some(primary_hwnd) = primary_hwnd_opt {
+        let _ = snagsoup_ui_huds::force_foreground_overlay_hwnd(primary_hwnd);
+        let hwnds_for_retry = Rc::clone(&all_hwnds);
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(45))
+                .await;
+            let _ = cx.update(|_cx| {
+                if let Some(&hw) = hwnds_for_retry.borrow().first() {
+                    if snagsoup_ui_huds::is_window_visible_hwnd(hw) {
+                        let _ = snagsoup_ui_huds::force_foreground_overlay_hwnd(hw);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
 }
 
 fn build_frozen_cursor_overlay(

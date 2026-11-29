@@ -4,16 +4,24 @@
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::mem::size_of;
+use std::ptr::null;
 use windows_sys::Win32::Foundation::{GetLastError, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlush, DwmSetWindowAttribute,
 };
+use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, SetFocus,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowDisplayAffinity, GetWindowRect, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
-    IsIconic, IsWindowVisible, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowPos,
-    ShowWindow,
+    BringWindowToTop, FindWindowW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible,
+    PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongW,
+    SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 pub const WDA_NONE: u32 = 0x0000_0000;
@@ -29,8 +37,140 @@ pub fn extract_hwnd(window: &gpui::Window) -> Option<isize> {
     }
 }
 
+/// Returns `true` for Windows 10/11 immersive shell light-dismiss flyout window classes
+/// (`StartMenuExperienceHost.exe`, `SearchHost.exe`, `ShellExperienceHost.exe`, etc.)
+/// that sit in `ZBID_IMMERSIVE_*` above `ZBID_DESKTOP` `HWND_TOPMOST` until foreground switches.
+pub fn is_immersive_shell_flyout_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "Windows.UI.Core.CoreWindow"
+            | "XamlExplorerHostIslandWindow"
+            | "Shell_LightDismissOverlay"
+            | "LauncherTipWnd"
+    )
+}
+
+fn hwnd_class_name(hwnd: HWND) -> String {
+    if hwnd.is_null() {
+        return String::new();
+    }
+    let mut buf = [0u16; 128];
+    let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    if len <= 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&buf[..len as usize])
+    }
+}
+
+/// Force a full-screen Selection Overlay `HWND` to become the active Foreground Window
+/// and trigger native light-dismiss on any open Windows Start Menu / Search / Notification Center
+/// flyout *after* `ScreenFreezer` has already captured its pixels into the frozen frame.
+///
+/// Clears `WS_EX_TOOLWINDOW` and `WS_EX_NOACTIVATE` on the primary overlay `HWND` so Windows
+/// Explorer's asynchronous `EVENT_SYSTEM_FOREGROUND` hook recognizes a genuine foreground switch
+/// and dismisses `StartMenuExperienceHost` (`ZBID_IMMERSIVE_MOGO`) behind the frozen overlay.
+pub fn force_foreground_overlay_hwnd(hwnd: isize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let w = hwnd as HWND;
+    unsafe {
+        let prev_fg = GetForegroundWindow();
+
+        // Ensure borderless popup style without `WS_EX_TOOLWINDOW` / `WS_EX_NOACTIVATE` so Windows 11
+        // Shell treats this overlay as a real foreground switch and light-dismisses Start Menu!
+        let cur_style = GetWindowLongW(w, GWL_STYLE) as u32;
+        if (cur_style & WS_POPUP) == 0 {
+            SetWindowLongW(w, GWL_STYLE, (cur_style | WS_POPUP) as i32);
+        }
+        let cur_ex = GetWindowLongW(w, GWL_EXSTYLE) as u32;
+        let clean_ex = cur_ex & !(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        if clean_ex != cur_ex {
+            SetWindowLongW(w, GWL_EXSTYLE, clean_ex as i32);
+        }
+
+        let _ = BringWindowToTop(w);
+        let _ = SetForegroundWindow(w);
+
+        if GetForegroundWindow() != w {
+            let cur_tid = GetCurrentThreadId();
+            let fg_tid = if !prev_fg.is_null() {
+                GetWindowThreadProcessId(prev_fg, std::ptr::null_mut())
+            } else {
+                0
+            };
+            let attached = if fg_tid != 0 && fg_tid != cur_tid {
+                AttachThreadInput(cur_tid, fg_tid, 1) != 0
+            } else {
+                false
+            };
+            let _ = BringWindowToTop(w);
+            let _ = SetForegroundWindow(w);
+            let _ = SetFocus(w);
+            if attached {
+                let _ = AttachThreadInput(cur_tid, fg_tid, 0);
+            }
+        }
+
+        // Fallback when `prev_fg` is an AppContainer process (e.g. `StartMenuExperienceHost.exe`)
+        // or capture was triggered from `WH_KEYBOARD_LL` / delayed timer without foreground token:
+        // a zero-delta mouse input grants the calling thread last-input foreground permission.
+        if GetForegroundWindow() != w {
+            let noop = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx: 0,
+                        dy: 0,
+                        mouseData: 0,
+                        dwFlags: MOUSEEVENTF_MOVE,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            let _ = SendInput(1, &noop, size_of::<INPUT>() as i32);
+            let _ = BringWindowToTop(w);
+            let _ = SetForegroundWindow(w);
+            let _ = SetFocus(w);
+        }
+
+        // If the previous foreground window was an immersive Shell flyout (`StartMenuExperienceHost`,
+        // `SearchHost`, `ShellExperienceHost`), notify it & `Shell_TrayWnd` to cancel flyout mode
+        // so it immediately yields `ZBID_IMMERSIVE_*` behind our frozen overlay.
+        if !prev_fg.is_null() && prev_fg != w && IsWindowVisible(prev_fg) != 0 {
+            let cls = hwnd_class_name(prev_fg);
+            if is_immersive_shell_flyout_class(&cls) {
+                let tray_cls: [u16; 14] = [
+                    b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16, b'_' as u16,
+                    b'T' as u16, b'r' as u16, b'a' as u16, b'y' as u16, b'W' as u16, b'n' as u16,
+                    b'd' as u16, 0,
+                ];
+                let tray_hwnd = FindWindowW(tray_cls.as_ptr(), null());
+                if !tray_hwnd.is_null() {
+                    let _ = PostMessageW(tray_hwnd, WM_CANCELMODE, 0, 0);
+                }
+                let _ = PostMessageW(prev_fg, WM_CANCELMODE, 0, 0);
+                let _ = PostMessageW(prev_fg, WM_ACTIVATE, WA_INACTIVE as usize, w as isize);
+            }
+        }
+
+        let _ = SetWindowPos(
+            w,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_FRAMECHANGED,
+        );
+        GetForegroundWindow() == w
+    }
+}
+
 /// Position and resize a Win32 `HWND` using exact physical screen coordinates `(x, y, w, h)`.
-/// Optionally places the window `HWND_TOPMOST` and controls whether it takes focus.
+/// Optionally places the window `HWND_TOPMOST` and controls whether it takes foreground focus.
 pub fn position_window_physical(
     hwnd: isize,
     x: i32,
@@ -40,12 +180,28 @@ pub fn position_window_physical(
     topmost: bool,
     activate: bool,
 ) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    if topmost {
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd as HWND,
+                DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+                &1u32 as *const _ as *const _,
+                size_of::<u32>() as u32,
+            );
+        }
+    }
     let insert_after = if topmost { HWND_TOPMOST } else { HWND_TOP };
     let mut flags = SWP_SHOWWINDOW;
     if !activate {
         flags |= SWP_NOACTIVATE;
     }
     let ok = unsafe { SetWindowPos(hwnd as HWND, insert_after, x, y, w.max(1), h.max(1), flags) };
+    if topmost && activate {
+        let _ = force_foreground_overlay_hwnd(hwnd);
+    }
     ok != 0
 }
 
@@ -263,6 +419,24 @@ mod tests {
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) },
             0
         );
+
+        // Verify `position_window_physical(..., topmost=true, activate=true)` strips `WS_EX_TOOLWINDOW`
+        // so Windows 10/11 Shell light-dismisses Start Menu / Search behind the frozen Selection Overlay.
+        assert!(is_immersive_shell_flyout_class("Windows.UI.Core.CoreWindow"));
+        assert!(is_immersive_shell_flyout_class("XamlExplorerHostIslandWindow"));
+        assert!(!is_immersive_shell_flyout_class("Notepad"));
+
+        unsafe {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, WS_EX_TOOLWINDOW as i32);
+        }
+        assert!(position_window_physical(hwnd as isize, 10, 10, 120, 60, true, true));
+        let ex_after = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+        assert_eq!(
+            ex_after & WS_EX_TOOLWINDOW,
+            0,
+            "active Selection Overlay HWND must strip WS_EX_TOOLWINDOW so Start Menu light-dismisses"
+        );
+
         let _ = hide_window_hwnd(hwnd as isize);
         assert_eq!(
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) },
