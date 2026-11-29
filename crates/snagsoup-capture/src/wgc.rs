@@ -36,6 +36,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::HMONITOR;
+use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
@@ -44,6 +45,15 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::core::{Interface, factory};
 
 fn ensure_thread_winrt_mta() {
+    // Pin the process-wide MTA apartment alive (`CoIncrementMTAUsage`) so short-lived worker
+    // threads (`std::thread::scope`, `prewarm_wgc_monitor_sessions`, or per-test threads) exiting
+    // never cause `combase.dll` to tear down the MTA while `WARM_RING_POOL` / `WGC_DEVICE_POOL`
+    // hold live WinRT `GraphicsCaptureSession` / `Direct3D11CaptureFrame` instances.
+    static PROCESS_MTA_PIN: OnceLock<()> = OnceLock::new();
+    PROCESS_MTA_PIN.get_or_init(|| {
+        let _ = unsafe { CoIncrementMTAUsage() };
+    });
+
     thread_local! {
         static WINRT_MTA: () = {
             let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
