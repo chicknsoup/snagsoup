@@ -1,0 +1,172 @@
+name: Release
+
+# Push a 4-part version tag matching APP_VERSION_FULL (e.g. v1.4.2.4) to automatically
+# build and publish the portable ZIP, standalone binary, and SHA-256 checksums to GitHub Releases.
+# Manual runs (workflow_dispatch) build and upload workflow artifacts only.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add rust-lld to PATH
+        shell: pwsh
+        run: |
+          $sysroot = (& rustc --print sysroot).Trim()
+          $lldDir = Join-Path $sysroot 'lib\rustlib\x86_64-pc-windows-msvc\bin'
+          if (Test-Path -LiteralPath $lldDir) {
+            $lldDir >> $env:GITHUB_PATH
+          }
+
+      - name: Cache vendored GPUI & ONNX OCR models
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/zed
+            vendor/ocr-models
+          key: vendor-win-x64-${{ hashFiles('patches/zed-gpui-standalone.patch', 'scripts/setup-vendor.ps1') }}
+
+      - name: Bootstrap vendor dependencies
+        shell: pwsh
+        run: ./scripts/setup-vendor.ps1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+          cache-on-failure: true
+          save-if: ${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/master' }}
+
+      - name: Resolve and validate version
+        shell: pwsh
+        run: |
+          $uiLib = Get-Content -LiteralPath 'crates/snagsoup-ui/src/lib.rs' -Raw
+          if ($uiLib -notmatch 'pub const APP_VERSION_FULL:\s*&str\s*=\s*"([^"]+)"') {
+            throw 'Could not parse APP_VERSION_FULL from crates/snagsoup-ui/src/lib.rs'
+          }
+          $versionFull = $Matches[1]
+
+          $rcText = Get-Content -LiteralPath 'crates/snagsoup-app/assets/snagsoup.rc' -Raw
+          if ($rcText -notmatch 'VALUE\s+"FileVersion",\s*"([^"]+)"') {
+            throw 'Could not parse FileVersion from crates/snagsoup-app/assets/snagsoup.rc'
+          }
+          if ($Matches[1] -ne $versionFull) {
+            throw "snagsoup.rc FileVersion '$($Matches[1])' does not match APP_VERSION_FULL '$versionFull'"
+          }
+
+          $cargoVer = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages |
+            Where-Object name -eq 'snagsoup-app' | Select-Object -ExpandProperty version
+          if (-not $versionFull.StartsWith("$cargoVer.")) {
+            throw "APP_VERSION_FULL '$versionFull' does not start with Cargo.toml version '$cargoVer.'"
+          }
+
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $expectedPrefix = "v$versionFull"
+            if ($env:GITHUB_REF_NAME -ne $expectedPrefix -and -not $env:GITHUB_REF_NAME.StartsWith("$expectedPrefix-")) {
+              throw "Tag '$env:GITHUB_REF_NAME' does not match APP_VERSION_FULL '$expectedPrefix'"
+            }
+          }
+
+          "VERSION=$versionFull" >> $env:GITHUB_ENV
+          Write-Host "Building SnagSoup v$versionFull"
+
+      - name: Build release binaries
+        shell: pwsh
+        run: |
+          cargo build --release -p snagsoup-app -p snagsoup-shellext
+          if ($LASTEXITCODE) { throw 'cargo build --release failed' }
+
+          $verOut = (& 'target/release/snagsoup.exe' --version | Out-String).Trim()
+          Write-Host "Binary reported: $verOut"
+          if ($verOut -ne "SnagSoup v$($env:VERSION)") {
+            throw "Unexpected --version output: '$verOut' (expected 'SnagSoup v$($env:VERSION)')"
+          }
+
+      - name: Package portable ZIP, standalone binary, and SHA-256 checksums
+        shell: pwsh
+        run: |
+          $exePath = 'target/release/snagsoup.exe'
+          $dllPath = 'target/release/snagsoup_shellext.dll'
+          if (-not (Test-Path -LiteralPath $exePath)) { throw "Missing $exePath" }
+          if (-not (Test-Path -LiteralPath $dllPath)) { throw "Missing $dllPath" }
+
+          $stage = 'portable-stage'
+          if (Test-Path -LiteralPath $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path "$stage/models" | Out-Null
+
+          Copy-Item -LiteralPath $exePath -Destination "$stage/snagsoup.exe" -Force
+          Copy-Item -LiteralPath $dllPath -Destination "$stage/snagsoup_shellext.dll" -Force
+          Copy-Item -LiteralPath 'vendor/ocr-models/det.onnx' -Destination "$stage/models/det.onnx" -Force
+          Copy-Item -LiteralPath 'vendor/ocr-models/rec_latin.onnx' -Destination "$stage/models/rec_latin.onnx" -Force
+          Copy-Item -LiteralPath 'LICENSE' -Destination "$stage/LICENSE" -Force
+          Copy-Item -LiteralPath 'README.md' -Destination "$stage/README.md" -Force
+
+          if (Test-Path -LiteralPath 'upload') { Remove-Item -Recurse -Force 'upload' }
+          New-Item -ItemType Directory -Force -Path 'upload' | Out-Null
+
+          $zipName = "SnagSoup-v$($env:VERSION)-windows-x64.zip"
+          $zipPath = Join-Path 'upload' $zipName
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -CompressionLevel Optimal -Force
+
+          $zipHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText((Join-Path 'upload' "$zipName.sha256"), "$zipHash  $zipName`n")
+
+          Copy-Item -LiteralPath $exePath -Destination 'upload/snagsoup.exe' -Force
+
+          $sums = Get-ChildItem 'upload' -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' -and -not $_.Name.EndsWith('.sha256') } | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          $sums | Set-Content -Encoding utf8NoBOM 'upload/SHA256SUMS.txt'
+
+          Remove-Item -Recurse -Force $stage
+          Get-ChildItem 'upload' | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } }
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: snagsoup-${{ env.VERSION }}
+          path: upload/
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; uploading/clobbering assets..."
+            gh release upload $tag (Get-ChildItem upload -File).FullName --clobber
+            if ($LASTEXITCODE) { throw 'gh release upload failed' }
+          } else {
+            $ghArgs = @(
+              'release', 'create', $tag
+            ) + (Get-ChildItem upload -File).FullName + @(
+              '--title', "SnagSoup $tag",
+              '--generate-notes'
+            )
+            if ($tag -match '-') {
+              $ghArgs += '--prerelease'
+            }
+            gh @ghArgs
+            if ($LASTEXITCODE) { throw 'gh release create failed' }
+          }

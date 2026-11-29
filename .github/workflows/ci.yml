@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add rust-lld to PATH
+        shell: pwsh
+        run: |
+          $sysroot = (& rustc --print sysroot).Trim()
+          $lldDir = Join-Path $sysroot 'lib\rustlib\x86_64-pc-windows-msvc\bin'
+          if (Test-Path -LiteralPath $lldDir) {
+            $lldDir >> $env:GITHUB_PATH
+          }
+
+      - name: Cache vendored GPUI & ONNX OCR models
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/zed
+            vendor/ocr-models
+          key: vendor-win-x64-${{ hashFiles('patches/zed-gpui-standalone.patch', 'scripts/setup-vendor.ps1') }}
+
+      - name: Bootstrap vendor dependencies
+        shell: pwsh
+        run: ./scripts/setup-vendor.ps1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
+          cache-on-failure: true
+
+      - name: Check workspace compilation
+        run: cargo check --workspace --all-targets
+
+      - name: Run workspace tests
+        run: cargo test --workspace -- --test-threads=1

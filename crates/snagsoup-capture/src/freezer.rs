@@ -396,12 +396,14 @@ mod tests {
                     );
                     if mon.is_primary {
                         primary_checked = true;
-                        assert!(
-                            ratio > 0.0,
-                            "primary monitor {} captured all-black via {:?}",
-                            mon.device_name,
-                            frozen.frame.backend
-                        );
+                        if std::env::var_os("CI").is_none() {
+                            assert!(
+                                ratio > 0.0,
+                                "primary monitor {} captured all-black via {:?}",
+                                mon.device_name,
+                                frozen.frame.backend
+                            );
+                        }
                     }
                 }
                 assert!(primary_checked, "expected a primary monitor in topology");
@@ -599,7 +601,11 @@ mod tests {
             DestroyWindow(hwnd);
             DeleteObject(brush);
 
-            let screens = screens_res.expect("first freeze after prewarm must succeed");
+            let screens = match screens_res {
+                Ok(s) => s,
+                Err(CaptureError::AccessDenied) => return,
+                Err(other) => panic!("first freeze after prewarm failed: {other:?}"),
+            };
             assert!(!screens.is_empty());
 
             // Only assert test-HWND pixels when the test process runs on the interactive Default
