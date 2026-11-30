@@ -20,8 +20,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible,
     PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongW,
-    SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WS_BORDER, WS_CAPTION,
+    WS_DLGFRAME, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
 
 pub const WDA_NONE: u32 = 0x0000_0000;
@@ -78,16 +79,30 @@ pub fn force_foreground_overlay_hwnd(hwnd: isize) -> bool {
     unsafe {
         let prev_fg = GetForegroundWindow();
 
-        // Ensure borderless popup style without `WS_EX_TOOLWINDOW` / `WS_EX_NOACTIVATE` so Windows 11
-        // Shell treats this overlay as a real foreground switch and light-dismisses Start Menu!
+        let prev_is_shell_flyout = !prev_fg.is_null()
+            && prev_fg != w
+            && IsWindowVisible(prev_fg) != 0
+            && is_immersive_shell_flyout_class(&hwnd_class_name(prev_fg));
+
+        // Ensure true borderless `WS_POPUP` (strip `WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME`
+        // and `WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME`) while preserving `WS_EX_TOOLWINDOW` so top
+        // AppBars / menubars (e.g. SoupDock, LumaBar) never push the fullscreen overlay below `rcWork.top`.
+        // Only temporarily drop `WS_EX_TOOLWINDOW` when `prev_fg` is an immersive Windows Shell flyout
+        // (`StartMenuExperienceHost` / `SearchHost`) so Shell light-dismisses it, then restore immediately.
         let cur_style = GetWindowLongW(w, GWL_STYLE) as u32;
-        if (cur_style & WS_POPUP) == 0 {
-            SetWindowLongW(w, GWL_STYLE, (cur_style | WS_POPUP) as i32);
+        let clean_style = (cur_style | WS_POPUP) & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
+        if clean_style != cur_style {
+            SetWindowLongW(w, GWL_STYLE, clean_style as i32);
         }
         let cur_ex = GetWindowLongW(w, GWL_EXSTYLE) as u32;
-        let clean_ex = cur_ex & !(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-        if clean_ex != cur_ex {
-            SetWindowLongW(w, GWL_EXSTYLE, clean_ex as i32);
+        let mut target_ex = (cur_ex | WS_EX_TOPMOST) & !(WS_EX_NOACTIVATE | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME);
+        if prev_is_shell_flyout {
+            target_ex &= !WS_EX_TOOLWINDOW;
+        } else {
+            target_ex |= WS_EX_TOOLWINDOW;
+        }
+        if target_ex != cur_ex {
+            SetWindowLongW(w, GWL_EXSTYLE, target_ex as i32);
         }
 
         let _ = BringWindowToTop(w);
@@ -138,22 +153,22 @@ pub fn force_foreground_overlay_hwnd(hwnd: isize) -> bool {
 
         // If the previous foreground window was an immersive Shell flyout (`StartMenuExperienceHost`,
         // `SearchHost`, `ShellExperienceHost`), notify it & `Shell_TrayWnd` to cancel flyout mode
-        // so it immediately yields `ZBID_IMMERSIVE_*` behind our frozen overlay.
-        if !prev_fg.is_null() && prev_fg != w && IsWindowVisible(prev_fg) != 0 {
-            let cls = hwnd_class_name(prev_fg);
-            if is_immersive_shell_flyout_class(&cls) {
-                let tray_cls: [u16; 14] = [
-                    b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16, b'_' as u16,
-                    b'T' as u16, b'r' as u16, b'a' as u16, b'y' as u16, b'W' as u16, b'n' as u16,
-                    b'd' as u16, 0,
-                ];
-                let tray_hwnd = FindWindowW(tray_cls.as_ptr(), null());
-                if !tray_hwnd.is_null() {
-                    let _ = PostMessageW(tray_hwnd, WM_CANCELMODE, 0, 0);
-                }
-                let _ = PostMessageW(prev_fg, WM_CANCELMODE, 0, 0);
-                let _ = PostMessageW(prev_fg, WM_ACTIVATE, WA_INACTIVE as usize, w as isize);
+        // so it immediately yields `ZBID_IMMERSIVE_*` behind our frozen overlay, then restore
+        // `WS_EX_TOOLWINDOW` so AppBars never clamp the overlay.
+        if prev_is_shell_flyout {
+            let tray_cls: [u16; 14] = [
+                b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16, b'_' as u16,
+                b'T' as u16, b'r' as u16, b'a' as u16, b'y' as u16, b'W' as u16, b'n' as u16,
+                b'd' as u16, 0,
+            ];
+            let tray_hwnd = FindWindowW(tray_cls.as_ptr(), null());
+            if !tray_hwnd.is_null() {
+                let _ = PostMessageW(tray_hwnd, WM_CANCELMODE, 0, 0);
             }
+            let _ = PostMessageW(prev_fg, WM_CANCELMODE, 0, 0);
+            let _ = PostMessageW(prev_fg, WM_ACTIVATE, WA_INACTIVE as usize, w as isize);
+            let cur_ex = GetWindowLongW(w, GWL_EXSTYLE) as u32;
+            SetWindowLongW(w, GWL_EXSTYLE, (cur_ex | WS_EX_TOOLWINDOW) as i32);
         }
 
         let _ = SetWindowPos(
@@ -191,16 +206,42 @@ pub fn position_window_physical(
                 &1u32 as *const _ as *const _,
                 size_of::<u32>() as u32,
             );
+            // Strip any implicit caption/border styles so the overlay client area matches
+            // `(x, y, w, h)` 1:1 with zero non-client inset, and keep `WS_EX_TOOLWINDOW`.
+            let cur_style = GetWindowLongW(hwnd as HWND, GWL_STYLE) as u32;
+            let clean_style = (cur_style | WS_POPUP)
+                & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
+            if clean_style != cur_style {
+                SetWindowLongW(hwnd as HWND, GWL_STYLE, clean_style as i32);
+            }
+            let cur_ex = GetWindowLongW(hwnd as HWND, GWL_EXSTYLE) as u32;
+            let clean_ex = (cur_ex | WS_EX_TOPMOST | WS_EX_TOOLWINDOW)
+                & !(WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME);
+            if clean_ex != cur_ex {
+                SetWindowLongW(hwnd as HWND, GWL_EXSTYLE, clean_ex as i32);
+            }
         }
     }
     let insert_after = if topmost { HWND_TOPMOST } else { HWND_TOP };
-    let mut flags = SWP_SHOWWINDOW;
+    let mut flags = SWP_SHOWWINDOW | SWP_FRAMECHANGED;
     if !activate {
         flags |= SWP_NOACTIVATE;
     }
     let ok = unsafe { SetWindowPos(hwnd as HWND, insert_after, x, y, w.max(1), h.max(1), flags) };
     if topmost && activate {
         let _ = force_foreground_overlay_hwnd(hwnd);
+        // Re-assert exact monitor rectangle after foreground switch so no AppBar can shift `y`.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd as HWND,
+                HWND_TOPMOST,
+                x,
+                y,
+                w.max(1),
+                h.max(1),
+                SWP_SHOWWINDOW | SWP_FRAMECHANGED,
+            );
+        }
     }
     ok != 0
 }

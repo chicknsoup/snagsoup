@@ -1944,11 +1944,18 @@ index b3badd8..f544cab 100644
          CursorStyle::ResizeLeft
          | CursorStyle::ResizeRight
 diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
-index 5d8415a..e64a9f4 100644
+index 5d8415a..acf45e6 100644
 --- a/crates/gpui_windows/src/window.rs
 +++ b/crates/gpui_windows/src/window.rs
-@@ -495,6 +495,9 @@ impl WindowsWindow {
-             (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WINDOW_STYLE(0x0))
+@@ -492,9 +492,15 @@ impl WindowsWindow {
+         );
+ 
+         let (mut dwexstyle, dwstyle) = if params.kind == WindowKind::PopUp {
+-            (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WINDOW_STYLE(0x0))
++            // Use true borderless `WS_POPUP` (not `WS_OVERLAPPED = 0`) so Windows never adds
++            // implicit `WS_CAPTION` / `WS_EX_WINDOWEDGE` non-client borders that inset client
++            // coordinates by 8–13 px or cause AppBars to clamp fullscreen overlays below `rcWork.top`.
++            (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP)
          } else {
              let mut dwstyle = WS_SYSMENU;
 +            if !hide_title_bar {
@@ -1957,7 +1964,7 @@ index 5d8415a..e64a9f4 100644
  
              if params.is_resizable {
                  dwstyle |= WS_THICKFRAME | WS_MAXIMIZEBOX;
-@@ -548,16 +551,28 @@ impl WindowsWindow {
+@@ -548,16 +554,28 @@ impl WindowsWindow {
              draw_coordinator,
              parent_hwnd,
          };
@@ -1990,7 +1997,7 @@ index 5d8415a..e64a9f4 100644
                  parent_hwnd,
                  None,
                  Some(hinstance.into()),
-@@ -572,17 +587,78 @@ impl WindowsWindow {
+@@ -572,17 +590,78 @@ impl WindowsWindow {
          let this = this.unwrap();
  
          register_drag_drop(&this)?;
