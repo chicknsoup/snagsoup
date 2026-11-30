@@ -15,6 +15,18 @@ const APP_VALUE_NAME: &str = "SnagSoup";
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
+    fn RegCreateKeyExW(
+        hkey: isize,
+        lpsubkey: *const u16,
+        reserved: u32,
+        lpclass: *const u16,
+        dwoptions: u32,
+        samdesired: u32,
+        lpsecurityattributes: *const core::ffi::c_void,
+        phkresult: *mut isize,
+        lpdwdisposition: *mut u32,
+    ) -> u32;
+
     fn RegOpenKeyExW(
         hkey: isize,
         lpsubkey: *const u16,
@@ -84,11 +96,29 @@ pub fn set_run_value_named(
     let subkey = to_wide_z(RUN_SUBKEY);
     let val = to_wide_z(value_name);
     let mut hkey: isize = 0;
-    let open_rc =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) };
+    let open_rc = if enabled {
+        unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                null(),
+                0,
+                KEY_SET_VALUE,
+                null(),
+                &mut hkey,
+                null_mut(),
+            )
+        }
+    } else {
+        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) }
+    };
     if open_rc != ERROR_SUCCESS {
+        if !enabled && open_rc == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
         return Err(PlatformError::Win32 {
-            api: "RegOpenKeyExW",
+            api: if enabled { "RegCreateKeyExW" } else { "RegOpenKeyExW" },
             code: open_rc,
         });
     }
