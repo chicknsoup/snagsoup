@@ -1864,6 +1864,32 @@ index 83e2d2d..3ef35b8 100644
 -[package.metadata.cargo-shear]
 -ignored = ["scap"]
 +windows-registry = { version = "0.6.0" }
+diff --git a/crates/gpui_windows/src/directx_renderer.rs b/crates/gpui_windows/src/directx_renderer.rs
+index 8573fe4..17ed4b1 100644
+--- a/crates/gpui_windows/src/directx_renderer.rs
++++ b/crates/gpui_windows/src/directx_renderer.rs
+@@ -1325,8 +1325,20 @@ impl OpaqueQuadPipeline {
+ 
+ impl Drop for DirectXRenderer {
+     fn drop(&mut self) {
+-        #[cfg(debug_assertions)]
++        // Release swapchain, render targets, and DirectComposition surfaces before flushing
++        // and trimming the DXGI device so AMD/NVIDIA/Intel drivers return freed WriteCombine
++        // pools to the OS immediately when large windows (e.g. fullscreen overlays) close.
++        self.resources.take();
++        self.direct_composition.take();
+         if let Some(devices) = &self.devices {
++            unsafe {
++                devices.device_context.ClearState();
++                devices.device_context.Flush();
++            }
++            if let Ok(dxgi3) = devices.device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
++                unsafe { dxgi3.Trim() };
++            }
++            #[cfg(debug_assertions)]
+             report_live_objects(&devices.device).ok();
+         }
+     }
 diff --git a/crates/gpui_windows/src/events.rs b/crates/gpui_windows/src/events.rs
 index d308bfa..ab8c35c 100644
 --- a/crates/gpui_windows/src/events.rs

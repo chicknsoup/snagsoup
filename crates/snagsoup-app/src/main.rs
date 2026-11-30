@@ -177,7 +177,12 @@ fn main() {
         }
     };
 
-    snagsoup_ui::register_single_instance_guard(Arc::clone(&instance_guard));
+    let mut instance_guard = Some(instance_guard);
+    if !matches!(mode, LaunchMode::Tray) {
+        if let Some(guard) = instance_guard.take() {
+            snagsoup_ui::register_single_instance_guard(guard);
+        }
+    }
 
     match mode {
         LaunchMode::Editor(file) => {
@@ -193,7 +198,9 @@ fn main() {
             coordinator.run_oneclick_window();
         }
         LaunchMode::Tray => {
-            if let Err(err) = coordinator.run_tray_daemon(instance_guard) {
+            let guard = instance_guard.take().unwrap();
+            snagsoup_ui::register_single_instance_guard(Arc::clone(&guard));
+            if let Err(err) = coordinator.run_tray_daemon(guard) {
                 attach_parent_console_if_available();
                 eprintln!("Error: {err}");
                 std::process::exit(1);

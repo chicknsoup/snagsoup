@@ -657,6 +657,20 @@ fn capture_scrolling_region(global_rect: PhysicalRect) -> Option<TiledBitmap> {
     .ok()
 }
 
+/// Evict every frozen-desktop & cursor `RenderImage` owned by the overlay windows from GPUI's
+/// process-wide DX11 `DirectXAtlas` so `~50–70 MB` of full-monitor textures are never leaked
+/// into the Editor session.
+fn drop_overlay_images(
+    images: &Rc<RefCell<Vec<Arc<RenderImage>>>>,
+    mut current_window: Option<&mut Window>,
+    cx: &mut App,
+) {
+    let list: Vec<Arc<RenderImage>> = images.borrow_mut().drain(..).collect();
+    for img in list {
+        cx.drop_image(img, current_window.as_deref_mut());
+    }
+}
+
 /// Hide every overlay `HWND` immediately via Win32 (`SW_HIDE` + `HWND_NOTOPMOST`) and remove all
 /// sibling GPUI overlay windows tracked in `handles`.
 fn close_all_overlays(
@@ -838,6 +852,7 @@ fn open_overlay_windows_internal(
     let on_cancel = Rc::new(on_cancel);
     let all_handles: Rc<RefCell<Vec<AnyWindowHandle>>> = Rc::new(RefCell::new(Vec::new()));
     let all_hwnds: Rc<RefCell<Vec<isize>>> = Rc::new(RefCell::new(Vec::new()));
+    let all_images: Rc<RefCell<Vec<Arc<RenderImage>>>> = Rc::new(RefCell::new(Vec::new()));
     let active_mon_cell: Rc<std::cell::Cell<usize>> = Rc::new(std::cell::Cell::new(0));
 
     // Order `screens` so the monitor currently containing the mouse cursor opens & presents FIRST!
@@ -928,12 +943,16 @@ fn open_overlay_windows_internal(
         } else {
             rgba_to_bgra_render_image(sw, sh, &frozen.frame.rgba)
         };
+        if let Some(ref img) = render_image_opt {
+            all_images.borrow_mut().push(Arc::clone(img));
+        }
 
         let on_cap = Rc::clone(&on_captured);
         let on_vid = Rc::clone(&on_record_video);
         let on_can = Rc::clone(&on_cancel);
         let handles_for_view = Rc::clone(&all_handles);
         let hwnds_for_view = Rc::clone(&all_hwnds);
+        let images_for_view = Rc::clone(&all_images);
         let active_mon_for_view = Rc::clone(&active_mon_cell);
         let wins_clone = windows.clone();
         let hierarchy_clone = hierarchy.clone();
@@ -972,6 +991,7 @@ fn open_overlay_windows_internal(
                 let on_cancel_cb = Rc::clone(&on_can);
                 let handles_for_close = Rc::clone(&handles_for_view);
                 let hwnds_for_close = Rc::clone(&hwnds_for_view);
+                let images_for_close = Rc::clone(&images_for_view);
 
                 cx.new(move |cx| {
                     let focus_handle = cx.focus_handle();
@@ -986,6 +1006,9 @@ fn open_overlay_windows_internal(
                         sh,
                         include_cursor && !start_in_video_mode,
                     );
+                    if let Some((_, _, _, _, ref cur_img)) = frozen_cursor_overlay {
+                        images_for_close.borrow_mut().push(Arc::clone(cur_img));
+                    }
                     let mut view = SelectionOverlayView::new_from_render_image(
                         sw,
                         sh,
@@ -1039,6 +1062,7 @@ fn open_overlay_windows_internal(
                     view.focus_handle = Some(focus_handle);
                     view.all_overlay_handles = Some(handles_for_close);
                     view.all_overlay_hwnds = Some(hwnds_for_close);
+                    view.all_overlay_images = Some(images_for_close);
                     view.on_record_video = Some(on_vid_cb);
                     view.on_cancel = Some(on_cancel_cb);
                     view.on_scrolling_capture = Some(Rc::new(move |global_rect, cx| {
@@ -1119,6 +1143,7 @@ pub struct SelectionOverlayView {
     focus_handle: Option<FocusHandle>,
     all_overlay_handles: Option<Rc<RefCell<Vec<AnyWindowHandle>>>>,
     all_overlay_hwnds: Option<Rc<RefCell<Vec<isize>>>>,
+    all_overlay_images: Option<Rc<RefCell<Vec<Arc<RenderImage>>>>>,
     on_complete: Option<Rc<dyn Fn(RectF, &mut Window, &mut App) + 'static>>,
     on_record_video: Option<Rc<dyn Fn(VideoRecordRequest, &mut App) + 'static>>,
     on_scrolling_capture: Option<Rc<dyn Fn(PhysicalRect, &mut App) + 'static>>,
@@ -1153,6 +1178,7 @@ impl SelectionOverlayView {
             focus_handle: None,
             all_overlay_handles: None,
             all_overlay_hwnds: None,
+            all_overlay_images: None,
             on_complete: Some(Rc::new(on_complete)),
             on_record_video: None,
             on_scrolling_capture: None,
@@ -1180,6 +1206,7 @@ impl SelectionOverlayView {
             focus_handle: None,
             all_overlay_handles: None,
             all_overlay_hwnds: None,
+            all_overlay_images: None,
             on_complete: Some(Rc::new(on_complete)),
             on_record_video: None,
             on_scrolling_capture: None,
@@ -1232,9 +1259,23 @@ impl SelectionOverlayView {
         window.remove_window();
     }
 
+    fn release_overlay_images(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(img) = self.frozen_render_image.take() {
+            cx.drop_image(img, Some(window));
+        }
+        if let Some((_, _, _, _, img)) = self.frozen_cursor_overlay.take() {
+            cx.drop_image(img, Some(window));
+        }
+        if let Some(ref images) = self.all_overlay_images {
+            drop_overlay_images(images, Some(window), cx);
+        }
+    }
+
     fn cancel_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.phase = OverlayPhase::Selecting;
-        let cb = self.on_cancel.clone();
+        let cb = self.on_cancel.take();
+        self.on_complete = None;
+        self.release_overlay_images(window, cx);
         self.dismiss_overlays(window, cx);
         if let Some(cb) = cb {
             cb(cx);
@@ -1243,7 +1284,11 @@ impl SelectionOverlayView {
 
     fn trigger_image_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(rect) = self.state.confirmed.or(self.state.selection) {
-            let cb = self.on_complete.clone();
+            let cb = self.on_complete.take();
+            // Evict all overlay textures from every overlay window's DirectXAtlas BEFORE
+            // removing those windows from `cx.windows`! (`cb` still holds its own CPU
+            // `Arc<RenderImage>` clone for cropping.)
+            self.release_overlay_images(window, cx);
             self.dismiss_overlays(window, cx);
             if let Some(cb) = cb {
                 cb(rect, window, cx);
@@ -1254,7 +1299,9 @@ impl SelectionOverlayView {
     fn trigger_scrolling_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(rect) = self.state.confirmed.or(self.state.selection) {
             let global_rect = self.state.to_global_physical_rect(rect);
-            let cb = self.on_scrolling_capture.clone();
+            let cb = self.on_scrolling_capture.take();
+            self.on_complete = None;
+            self.release_overlay_images(window, cx);
             self.dismiss_overlays(window, cx);
             if let Some(cb) = cb {
                 cb(global_rect, cx);
@@ -1272,6 +1319,7 @@ impl SelectionOverlayView {
         let record_system_audio = self.state.record_system_audio;
         let handles = self.all_overlay_handles.clone();
         let hwnds = self.all_overlay_hwnds.clone();
+        let images = self.all_overlay_images.clone();
         let on_vid = self.on_record_video.clone();
 
         self.state.phase = OverlayPhase::Countdown(3);
@@ -1307,6 +1355,9 @@ impl SelectionOverlayView {
             let _ = cx.update(|cx| {
                 let empty_hwnds = Rc::new(RefCell::new(Vec::new()));
                 let hw = hwnds.as_ref().unwrap_or(&empty_hwnds);
+                if let Some(ref imgs) = images {
+                    drop_overlay_images(imgs, None, cx);
+                }
                 if let Some(ref h) = handles {
                     close_all_overlays(h, hw, cx);
                 }

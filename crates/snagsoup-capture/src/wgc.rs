@@ -31,10 +31,10 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_L
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
     D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIDevice3};
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::WinRT::Direct3D11::{
@@ -62,26 +62,25 @@ fn ensure_thread_winrt_mta() {
     WINRT_MTA.with(|_| {});
 }
 
-struct PooledWgcDevice {
+struct SharedWgcDevice {
     device: ID3D11Device,
-    context: ID3D11DeviceContext,
+    context: Mutex<ID3D11DeviceContext>,
     winrt_device: IDirect3DDevice,
-    staging: Option<ID3D11Texture2D>,
-    staging_desc: Option<(u32, u32, DXGI_FORMAT)>,
 }
 
-// SAFETY: `ID3D11Device` and `CreateDirect3D11DeviceFromDXGIDevice` agile WinRT wrappers are
-// free-threaded (`RO_INIT_MULTITHREADED`), and each `PooledWgcDevice` (including its
-// `ID3D11DeviceContext`) is checked out exclusively to a single thread at a time via `Mutex`.
-unsafe impl Send for PooledWgcDevice {}
+// SAFETY: `ID3D11Device` (`CreateTexture2D`) and `CreateDirect3D11DeviceFromDXGIDevice` agile
+// WinRT wrappers are free-threaded (`RO_INIT_MULTITHREADED`), and `ID3D11DeviceContext` is
+// synchronized by its `Mutex`.
+unsafe impl Send for SharedWgcDevice {}
+unsafe impl Sync for SharedWgcDevice {}
 
-static WGC_DEVICE_POOL: OnceLock<Mutex<Vec<PooledWgcDevice>>> = OnceLock::new();
+static SHARED_WGC_DEVICE: OnceLock<Mutex<Option<Arc<SharedWgcDevice>>>> = OnceLock::new();
 
-fn device_pool() -> &'static Mutex<Vec<PooledWgcDevice>> {
-    WGC_DEVICE_POOL.get_or_init(|| Mutex::new(Vec::with_capacity(4)))
+fn shared_device_slot() -> &'static Mutex<Option<Arc<SharedWgcDevice>>> {
+    SHARED_WGC_DEVICE.get_or_init(|| Mutex::new(None))
 }
 
-fn create_pooled_wgc_device() -> Result<PooledWgcDevice, CaptureError> {
+fn create_shared_wgc_device() -> Result<Arc<SharedWgcDevice>, CaptureError> {
     let mut device: Option<ID3D11Device> = None;
     let mut context: Option<ID3D11DeviceContext> = None;
     let feature_levels = [D3D_FEATURE_LEVEL_11_0];
@@ -113,6 +112,10 @@ fn create_pooled_wgc_device() -> Result<PooledWgcDevice, CaptureError> {
         hresult: -1,
     })?;
 
+    if let Ok(mt) = device.cast::<ID3D11Multithread>() {
+        let _ = unsafe { mt.SetMultithreadProtected(true) };
+    }
+
     let dxgi_device: IDXGIDevice = device.cast().map_err(|e| CaptureError::Dxgi {
         api: "WGC::cast<IDXGIDevice>",
         hresult: e.code().0,
@@ -129,45 +132,30 @@ fn create_pooled_wgc_device() -> Result<PooledWgcDevice, CaptureError> {
         hresult: e.code().0,
     })?;
 
-    Ok(PooledWgcDevice {
+    Ok(Arc::new(SharedWgcDevice {
         device,
-        context,
+        context: Mutex::new(context),
         winrt_device,
-        staging: None,
-        staging_desc: None,
-    })
+    }))
 }
 
-fn checkout_wgc_device() -> Result<PooledWgcDevice, CaptureError> {
-    if let Ok(mut pool) = device_pool().lock() {
-        if let Some(dev) = pool.pop() {
-            return Ok(dev);
-        }
+fn get_or_create_shared_wgc_device() -> Result<Arc<SharedWgcDevice>, CaptureError> {
+    let mut guard = shared_device_slot().lock().map_err(|_| CaptureError::Dxgi {
+        api: "WGC::shared_device_lock",
+        hresult: -1,
+    })?;
+    if let Some(ref dev) = *guard {
+        return Ok(Arc::clone(dev));
     }
-    create_pooled_wgc_device()
+    let dev = create_shared_wgc_device()?;
+    *guard = Some(Arc::clone(&dev));
+    Ok(dev)
 }
 
-fn checkin_wgc_device(dev: PooledWgcDevice) {
-    if let Ok(mut pool) = device_pool().lock() {
-        if pool.len() < 4 {
-            pool.push(dev);
-        }
-    }
-}
-
-/// Pre-warm `count` reusable WGC `ID3D11Device` instances in the background.
-pub fn prewarm_wgc_device_pool(count: usize) {
-    let target = count.clamp(1, 4);
+/// Pre-warm the shared WGC `ID3D11Device` in the background.
+pub fn prewarm_wgc_device_pool(_count: usize) {
     ensure_thread_winrt_mta();
-    let mut created = Vec::with_capacity(target);
-    for _ in 0..target {
-        if let Ok(dev) = create_pooled_wgc_device() {
-            created.push(dev);
-        }
-    }
-    for dev in created {
-        checkin_wgc_device(dev);
-    }
+    let _ = get_or_create_shared_wgc_device();
 }
 
 struct LiveFrameSlot {
@@ -181,7 +169,9 @@ pub struct WgcMonitorSession {
     session: GraphicsCaptureSession,
     frame_pool: Direct3D11CaptureFramePool,
     _item: GraphicsCaptureItem,
-    pooled_dev: Option<PooledWgcDevice>,
+    shared_dev: Arc<SharedWgcDevice>,
+    staging: Option<ID3D11Texture2D>,
+    staging_desc: Option<(u32, u32, DXGI_FORMAT)>,
     live_slot: Arc<(Mutex<LiveFrameSlot>, Condvar)>,
     last_seen_seq: u64,
     min_snapshot_seq: u64,
@@ -202,7 +192,7 @@ impl WgcMonitorSession {
         hmonitor: isize,
         capture_cursor: bool,
     ) -> Result<Self, CaptureError> {
-        let dev = checkout_wgc_device()?;
+        let dev = get_or_create_shared_wgc_device()?;
 
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(|e| {
             CaptureError::Dxgi {
@@ -224,7 +214,6 @@ impl WgcMonitorSession {
             hresult: e.code().0,
         })?;
         if size.Width <= 0 || size.Height <= 0 {
-            checkin_wgc_device(dev);
             return Err(CaptureError::InvalidBounds);
         }
 
@@ -244,7 +233,6 @@ impl WgcMonitorSession {
             Ok(s) => s,
             Err(e) => {
                 let _ = frame_pool.Close();
-                checkin_wgc_device(dev);
                 return Err(CaptureError::Dxgi {
                     api: "Direct3D11CaptureFramePool::CreateCaptureSession",
                     hresult: e.code().0,
@@ -300,7 +288,6 @@ impl WgcMonitorSession {
         if let Err(e) = frame_pool.FrameArrived(&handler) {
             let _ = session.Close();
             let _ = frame_pool.Close();
-            checkin_wgc_device(dev);
             return Err(CaptureError::Dxgi {
                 api: "Direct3D11CaptureFramePool::FrameArrived",
                 hresult: e.code().0,
@@ -310,7 +297,6 @@ impl WgcMonitorSession {
         if let Err(e) = session.StartCapture() {
             let _ = session.Close();
             let _ = frame_pool.Close();
-            checkin_wgc_device(dev);
             return Err(CaptureError::Dxgi {
                 api: "GraphicsCaptureSession::StartCapture",
                 hresult: e.code().0,
@@ -321,7 +307,9 @@ impl WgcMonitorSession {
             session,
             frame_pool,
             _item: item,
-            pooled_dev: Some(dev),
+            shared_dev: dev,
+            staging: None,
+            staging_desc: None,
             live_slot,
             last_seen_seq: 0,
             min_snapshot_seq: 1,
@@ -348,7 +336,9 @@ impl WgcMonitorSession {
         let required_seq = self.min_snapshot_seq.max(1);
         let frame = self.wait_for_frame(required_seq, initial_timeout_ms, post_hide_wait_ms)?;
         self.min_snapshot_seq = 1;
-        self.copy_gpu_frame_to_cpu(&frame, false)
+        // One-shot snapshots drop their D3D11 staging texture immediately after readback
+        // so idle sessions never pin 15–32 MB per monitor in Private Commit.
+        self.copy_gpu_frame_to_cpu(&frame, false, false)
     }
 
     /// Acquire the next video frame in **native `BGRA8`** (waits up to `timeout_ms` for a new
@@ -359,7 +349,7 @@ impl WgcMonitorSession {
     ) -> Result<(u32, u32, Vec<u8>), CaptureError> {
         let next_seq = self.last_seen_seq.saturating_add(1);
         let frame = self.wait_for_new_video_frame(next_seq, timeout_ms)?;
-        self.copy_gpu_frame_to_cpu(&frame, false)
+        self.copy_gpu_frame_to_cpu(&frame, false, true)
     }
 
     /// Wait up to `timeout_ms` for the next available WGC frame and return `(width, height, rgba8)`.
@@ -369,7 +359,7 @@ impl WgcMonitorSession {
     ) -> Result<(u32, u32, Vec<u8>), CaptureError> {
         let next_seq = self.last_seen_seq.saturating_add(1);
         let frame = self.wait_for_new_video_frame(next_seq, timeout_ms)?;
-        self.copy_gpu_frame_to_cpu(&frame, true)
+        self.copy_gpu_frame_to_cpu(&frame, true, true)
     }
 
     fn wait_for_frame(
@@ -452,6 +442,7 @@ impl WgcMonitorSession {
         &mut self,
         frame: &Direct3D11CaptureFrame,
         swizzle_to_rgba: bool,
+        retain_staging: bool,
     ) -> Result<(u32, u32, Vec<u8>), CaptureError> {
         let surface = frame.Surface().map_err(|e| CaptureError::Dxgi {
             api: "Direct3D11CaptureFrame::Surface",
@@ -480,13 +471,37 @@ impl WgcMonitorSession {
             .map(|s| (s.Height.max(1) as u32).min(desc.Height))
             .unwrap_or(desc.Height);
 
-        let dev = self.pooled_dev.as_mut().ok_or(CaptureError::Dxgi {
-            api: "WGC::pooled_dev",
-            hresult: -1,
-        })?;
-
         let key = (desc.Width, desc.Height, desc.Format);
-        if dev.staging_desc != Some(key) || dev.staging.is_none() {
+        let mut ephemeral_staging: Option<ID3D11Texture2D> = None;
+        let staging: &ID3D11Texture2D = if retain_staging {
+            if self.staging_desc != Some(key) || self.staging.is_none() {
+                let mut staging_desc = desc;
+                staging_desc.Usage = D3D11_USAGE_STAGING;
+                staging_desc.BindFlags = 0;
+                staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+                staging_desc.MiscFlags = 0;
+                staging_desc.MipLevels = 1;
+                staging_desc.ArraySize = 1;
+
+                let mut created = None;
+                unsafe {
+                    self.shared_dev
+                        .device
+                        .CreateTexture2D(&staging_desc, None, Some(&mut created))
+                }
+                .map_err(|e| CaptureError::Dxgi {
+                    api: "WGC::CreateTexture2D(staging)",
+                    hresult: e.code().0,
+                })?;
+                self.staging = created;
+                self.staging_desc = Some(key);
+            }
+            self.staging.as_ref().unwrap()
+        } else {
+            // Release any previously cached staging texture and allocate an ephemeral one
+            // dropped immediately after `Unmap`.
+            self.staging = None;
+            self.staging_desc = None;
             let mut staging_desc = desc;
             staging_desc.Usage = D3D11_USAGE_STAGING;
             staging_desc.BindFlags = 0;
@@ -495,30 +510,32 @@ impl WgcMonitorSession {
             staging_desc.MipLevels = 1;
             staging_desc.ArraySize = 1;
 
-            let mut staging = None;
+            let mut created = None;
             unsafe {
-                dev.device
-                    .CreateTexture2D(&staging_desc, None, Some(&mut staging))
+                self.shared_dev
+                    .device
+                    .CreateTexture2D(&staging_desc, None, Some(&mut created))
             }
             .map_err(|e| CaptureError::Dxgi {
                 api: "WGC::CreateTexture2D(staging)",
                 hresult: e.code().0,
             })?;
-            dev.staging = staging;
-            dev.staging_desc = Some(key);
-        }
+            ephemeral_staging = created;
+            ephemeral_staging.as_ref().unwrap()
+        };
 
-        let staging = dev.staging.as_ref().unwrap();
-        unsafe { dev.context.CopyResource(staging, &tex) };
+        let ctx = self.shared_dev.context.lock().map_err(|_| CaptureError::Dxgi {
+            api: "WGC::context_lock",
+            hresult: -1,
+        })?;
+        unsafe { ctx.CopyResource(staging, &tex) };
 
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        unsafe {
-            dev.context
-                .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-        }
-        .map_err(|e| CaptureError::Dxgi {
-            api: "WGC::ID3D11DeviceContext::Map",
-            hresult: e.code().0,
+        unsafe { ctx.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }.map_err(|e| {
+            CaptureError::Dxgi {
+                api: "WGC::ID3D11DeviceContext::Map",
+                hresult: e.code().0,
+            }
         })?;
 
         let w = copy_w as usize;
@@ -550,7 +567,9 @@ impl WgcMonitorSession {
             }
         }
 
-        unsafe { dev.context.Unmap(staging, 0) };
+        unsafe { ctx.Unmap(staging, 0) };
+        drop(ctx);
+        drop(ephemeral_staging);
 
         Ok((copy_w, copy_h, out))
     }
@@ -565,11 +584,10 @@ impl Drop for WgcMonitorSession {
                 let _ = frame.Close();
             }
         }
+        self.staging = None;
+        self.staging_desc = None;
         let _ = self.session.Close();
         let _ = self.frame_pool.Close();
-        if let Some(dev) = self.pooled_dev.take() {
-            checkin_wgc_device(dev);
-        }
     }
 }
 
@@ -610,9 +628,23 @@ pub fn mark_wgc_sessions_dirty_for_window_hide() {
     }
 }
 
+/// Release all warm WGC monitor sessions and the shared `ID3D11Device` (calling
+/// `IDXGIDevice3::Trim()` first) so idle / tray memory drops back to zero WGC overhead.
+pub fn release_wgc_pools() {
+    if let Ok(mut map) = ring_pool().lock() {
+        map.clear();
+    }
+    if let Ok(mut slot) = shared_device_slot().lock() {
+        if let Some(dev) = slot.take() {
+            if let Ok(dxgi3) = dev.device.cast::<IDXGIDevice3>() {
+                unsafe { dxgi3.Trim() };
+            }
+        }
+    }
+}
+
 /// Pre-warm self-draining zero-copy WGC monitor rings for all active monitors on a background
-/// thread so pressing `Print Screen` / clicking `Capture` reads the latest live VRAM frame in
-/// **`~4–8ms` total across all monitors** (`0ms` `StartCapture` RPC, `0ms` staging allocation)!
+/// thread (sharing one `ID3D11Device` and without pinning CPU staging textures).
 pub fn prewarm_wgc_monitor_sessions() {
     let Ok(topo) = snagsoup_win_platform::dpi::enumerate_monitors() else {
         return;
@@ -626,9 +658,7 @@ pub fn prewarm_wgc_monitor_sessions() {
                     .ok()
                     .is_some_and(|m| m.contains_key(&(hm, false)));
                 if !already {
-                    if let Ok(mut sess) = WgcMonitorSession::start(hm, false) {
-                        // Prime staging texture once so first user capture pays 0ms CreateTexture2D
-                        let _ = sess.acquire_snapshot_bgra(200, 0);
+                    if let Ok(sess) = WgcMonitorSession::start(hm, false) {
                         checkin_ring_session(hm, false, sess);
                     }
                 }

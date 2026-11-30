@@ -373,9 +373,18 @@ pub struct CanvasGpuCache {
     pub cached_zoom: f32,
     pub cached_image_px: (u32, u32),
     pub dirty_rebuilds: u64,
+    /// Retired `RenderImage`s queued for `window.drop_image(...)` eviction from GPUI's DX11 atlas.
+    pub retired_images: Vec<Arc<RenderImage>>,
 }
 
 impl CanvasGpuCache {
+    /// Evict all replaced/invalidated `RenderImage`s from GPUI's DX11 texture atlas.
+    pub fn flush_retired_images(&mut self, window: &mut gpui::Window) {
+        for img in self.retired_images.drain(..) {
+            let _ = window.drop_image(img);
+        }
+    }
+
     fn ensure_base_scene_image(&mut self, session: &DocumentSession) {
         let cw = session.bitmap.width();
         let ch = session.bitmap.height();
@@ -394,7 +403,9 @@ impl CanvasGpuCache {
         if let Ok((bw, bh, mut rgba)) = rendered {
             composite_checkerboard_inplace(bw, &mut rgba);
             if let Some(img) = crate::rgba_to_bgra_render_image(bw, bh, &rgba) {
-                self.base_scene_image = Some(img);
+                if let Some(old) = self.base_scene_image.replace(img) {
+                    self.retired_images.push(old);
+                }
                 self.base_scene_dims = (cw, ch);
             }
         }
@@ -409,13 +420,21 @@ impl CanvasGpuCache {
         let dirty = session.take_dirty();
         if dirty.is_dirty() {
             for tile in &dirty.tiles {
-                self.tile_textures.remove(tile);
+                if let Some(old) = self.tile_textures.remove(tile) {
+                    self.retired_images.push(old);
+                }
             }
             if dirty.tiles.is_empty() {
-                self.tile_textures.clear();
+                for (_, old) in self.tile_textures.drain() {
+                    self.retired_images.push(old);
+                }
             }
-            self.base_scene_image = None;
-            self.viewport_image = None;
+            if let Some(old) = self.base_scene_image.take() {
+                self.retired_images.push(old);
+            }
+            if let Some(old) = self.viewport_image.take() {
+                self.retired_images.push(old);
+            }
         }
 
         let cw = session.bitmap.width();
@@ -442,7 +461,9 @@ impl CanvasGpuCache {
                     // `session.bitmap` true alpha=0 intact for PNG/Clipboard exports!
                     composite_checkerboard_inplace(vw, &mut rgba);
                     if let Some(render_img) = crate::rgba_to_bgra_render_image(vw, vh, &rgba) {
-                        self.viewport_image = Some(render_img);
+                        if let Some(old) = self.viewport_image.replace(render_img) {
+                            self.retired_images.push(old);
+                        }
                         self.viewport_rect = vis;
                         self.cached_zoom = render_zoom;
                         self.cached_image_px = (vw, vh);

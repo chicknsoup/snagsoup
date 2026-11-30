@@ -26,10 +26,10 @@ use gpui::{
 };
 
 /// 4-component build version string (`x.x.x.x`).
-pub const APP_VERSION_FULL: &str = "1.4.2.4";
+pub const APP_VERSION_FULL: &str = "1.4.2.5";
 
 /// Canonical application window title (`SnagSoup vx.x.x.x`).
-pub const APP_TITLE: &str = "SnagSoup v1.4.2.4";
+pub const APP_TITLE: &str = "SnagSoup v1.4.2.5";
 
 /// Standard native Windows 11 titlebar configuration displaying `[Emerald S Icon] SnagSoup v1.0.0.0`.
 pub fn default_titlebar_options() -> TitlebarOptions {
@@ -167,8 +167,8 @@ fn ensure_single_instance_ipc_listener(cx: &mut App) {
     if SINGLE_INSTANCE_POLLING.with(|c| c.replace(true)) {
         return;
     }
-    let maybe_guard = LIVE_INSTANCE_GUARD.with(|cell| cell.borrow().clone());
-    let Some(poll_guard) = maybe_guard else {
+    let maybe_guard = LIVE_INSTANCE_GUARD.with(|cell| cell.borrow().as_ref().map(Arc::downgrade));
+    let Some(weak_guard) = maybe_guard else {
         SINGLE_INSTANCE_POLLING.with(|c| c.set(false));
         return;
     };
@@ -181,6 +181,9 @@ fn ensure_single_instance_ipc_listener(cx: &mut App) {
             if APP_EXITING.with(|c| c.get()) {
                 break;
             }
+            let Some(poll_guard) = weak_guard.upgrade() else {
+                break;
+            };
             while let Some(cmd) = poll_guard.try_recv() {
                 let _ = cx.update(|cx| {
                     use snagsoup_win_platform::single_instance::InstanceCommand;
@@ -202,13 +205,16 @@ fn ensure_single_instance_ipc_listener(cx: &mut App) {
     .detach();
 }
 
-/// Cleanly exit SnagSoup, removing the System Tray icon and bypassing `close_to_tray` vetoes.
-pub fn quit_snagsoup_application(cx: &mut App) {
+fn cleanup_gpui_thread_locals() {
     APP_EXITING.with(|c| c.set(true));
+    snagsoup_capture::release_wgc_pools();
     LIVE_HOTKEY_WAKE.with(|cell| {
         if let Some(ref sig) = *cell.borrow() {
             sig.notify();
         }
+        *cell.borrow_mut() = None;
+    });
+    LIVE_HOTKEY_MGR.with(|cell| {
         *cell.borrow_mut() = None;
     });
     LIVE_TRAY_ICON.with(|cell| {
@@ -217,24 +223,93 @@ pub fn quit_snagsoup_application(cx: &mut App) {
     LIVE_INSTANCE_GUARD.with(|cell| {
         *cell.borrow_mut() = None;
     });
+}
+
+/// Cleanly exit SnagSoup, removing the System Tray icon and bypassing `close_to_tray` vetoes.
+pub fn quit_snagsoup_application(cx: &mut App) {
+    cleanup_gpui_thread_locals();
     cx.quit();
+}
+
+fn has_other_visible_ui_windows(cx: &mut App, ignore_capture: bool, ignore_editor: bool) -> bool {
+    if !ignore_editor {
+        let editor_alive = ACTIVE_EDITOR_WINDOW.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
+        });
+        if editor_alive {
+            return true;
+        }
+    }
+    if !ignore_capture {
+        let capture_visible = ACTIVE_CAPTURE_WINDOW.with(|cell| {
+            cell.borrow().as_ref().is_some_and(|h| {
+                h.update(cx, |_, window, _| {
+                    snagsoup_ui_huds::extract_hwnd(window)
+                        .is_some_and(snagsoup_ui_huds::is_window_visible_hwnd)
+                })
+                .unwrap_or(false)
+            })
+        });
+        if capture_visible {
+            return true;
+        }
+    }
+    let hud_alive = ACTIVE_RECORDING_HUD.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
+    });
+    if hud_alive {
+        return true;
+    }
+    let prefs_alive = ACTIVE_PREFS_WINDOW.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
+    });
+    if prefs_alive {
+        return true;
+    }
+    ACTIVE_ABOUT_WINDOW.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
+    })
+}
+
+fn handoff_to_tier0_tray(cx: &mut App) {
+    // Release WGC pools, global hotkeys, tray icon, and the sole `SingleInstanceGuard`
+    // synchronously BEFORE spawning the fresh Tier-0 `--tray` process so the child acquires
+    // the OS GUID mutex and hotkeys cleanly with zero DX11/GPUI/WGC memory footprint.
+    let dark_theme = CapturePreferences::load_or_default().dark_theme;
+    quit_snagsoup_application(cx);
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg("--tray");
+        if dark_theme {
+            cmd.arg("--dark");
+        }
+        let _ = cmd.spawn();
+    }
 }
 
 /// Ensure the Emerald S System Tray icon is active and dispatching single-click / menu actions.
 fn ensure_live_tray_icon(cx: &mut App) {
-    let mut newly_created: Option<Arc<snagsoup_win_platform::tray::TrayIcon>> = None;
+    let mut newly_created: Option<std::sync::Weak<snagsoup_win_platform::tray::TrayIcon>> = None;
     LIVE_TRAY_ICON.with(|cell| {
         let mut borrow = cell.borrow_mut();
         if borrow.is_none() {
             if let Ok(tray) = snagsoup_win_platform::tray::TrayIcon::new(APP_TITLE) {
                 let arc = Arc::new(tray);
-                *borrow = Some(Arc::clone(&arc));
-                newly_created = Some(arc);
+                newly_created = Some(Arc::downgrade(&arc));
+                *borrow = Some(arc);
             }
         }
     });
 
-    if let Some(poll_tray) = newly_created {
+    if let Some(weak_tray) = newly_created {
         cx.spawn(async move |cx| {
             loop {
                 cx.background_executor()
@@ -243,6 +318,9 @@ fn ensure_live_tray_icon(cx: &mut App) {
                 if APP_EXITING.with(|c| c.get()) {
                     break;
                 }
+                let Some(poll_tray) = weak_tray.upgrade() else {
+                    break;
+                };
                 while let Some(cmd) = poll_tray.try_recv() {
                     let _ = cx.update(|cx| {
                         use snagsoup_win_platform::tray::TrayCommand;
@@ -370,6 +448,7 @@ fn trigger_repeat_last_capture(cx: &mut App) {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
             }
         }
+        snagsoup_capture::release_wgc_pools();
     } else {
         preset.selection_mode = SelectionMode::FullScreen;
         run_preset_immediate(&preset, prefs.auto_copy_to_clipboard, hidden_hwnds, cx);
@@ -405,7 +484,7 @@ fn toggle_show_hide_app_window(cx: &mut App) {
 
 fn sync_all_live_hotkeys(prefs: &CapturePreferences, cx: &mut App) {
     let mut newly_created: Option<(
-        Arc<snagsoup_win_platform::hotkey::HotkeyManager>,
+        std::sync::Weak<snagsoup_win_platform::hotkey::HotkeyManager>,
         Arc<AsyncWakeSignal>,
     )> = None;
     let mgr_opt = LIVE_HOTKEY_MGR.with(|cell| {
@@ -417,9 +496,9 @@ fn sync_all_live_hotkeys(prefs: &CapturePreferences, cx: &mut App) {
                 m.set_on_event_callback(move || wake_cb.notify());
                 let _ = m.enable_ll_hook_fallback(true);
                 let arc = Arc::new(m);
-                *borrow = Some(Arc::clone(&arc));
-                LIVE_HOTKEY_WAKE.with(|w| *w.borrow_mut() = Some(Arc::clone(&wake_sig)));
-                newly_created = Some((arc, wake_sig));
+                newly_created = Some((Arc::downgrade(&arc), Arc::clone(&wake_sig)));
+                *borrow = Some(arc);
+                LIVE_HOTKEY_WAKE.with(|w| *w.borrow_mut() = Some(wake_sig));
             }
         }
         borrow.clone()
@@ -444,13 +523,16 @@ fn sync_all_live_hotkeys(prefs: &CapturePreferences, cx: &mut App) {
         }
     }
 
-    if let Some((poll_mgr, wake_sig)) = newly_created {
+    if let Some((weak_mgr, wake_sig)) = newly_created {
         cx.spawn(async move |cx| {
             loop {
                 wake_sig.wait().await;
                 if APP_EXITING.with(|c| c.get()) {
                     break;
                 }
+                let Some(poll_mgr) = weak_mgr.upgrade() else {
+                    break;
+                };
                 while let Some(ev) = poll_mgr.try_recv_event() {
                     let _ = cx.update(|cx| match ev.id {
                         HK_ID_GLOBAL_CAPTURE => {
@@ -511,20 +593,22 @@ fn sync_all_live_hotkeys(prefs: &CapturePreferences, cx: &mut App) {
 pub fn handle_capture_window_close_action(window: &mut Window, cx: &mut App) {
     let close_to_tray = CapturePreferences::load_or_default().close_to_tray;
     if close_to_tray && !APP_EXITING.with(|c| c.get()) {
-        ensure_live_tray_icon(cx);
-        if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
-            let _ = snagsoup_ui_huds::hide_window_hwnd(hwnd);
+        snagsoup_capture::release_wgc_pools();
+        if has_other_visible_ui_windows(cx, true, false) {
+            ensure_live_tray_icon(cx);
+            if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
+                let _ = snagsoup_ui_huds::hide_window_hwnd(hwnd);
+            }
+            let _ = snagsoup_win_platform::memory::reclaim_process_memory(None);
+        } else {
+            ACTIVE_CAPTURE_WINDOW.with(|cell| *cell.borrow_mut() = None);
+            window.remove_window();
+            handoff_to_tier0_tray(cx);
         }
-        let _ = snagsoup_win_platform::memory::reclaim_process_memory(None);
     } else {
         ACTIVE_CAPTURE_WINDOW.with(|cell| *cell.borrow_mut() = None);
         window.remove_window();
-        let editor_alive = ACTIVE_EDITOR_WINDOW.with(|cell| {
-            cell.borrow()
-                .as_ref()
-                .is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
-        });
-        if !editor_alive {
+        if !has_other_visible_ui_windows(cx, true, false) {
             quit_snagsoup_application(cx);
         }
     }
@@ -739,6 +823,20 @@ pub fn open_or_focus_editor_window(initial_file: Option<PathBuf>, cx: &mut App) 
             if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
             }
+            window.on_window_should_close(cx, |_window, cx| {
+                ACTIVE_EDITOR_WINDOW.with(|cell| *cell.borrow_mut() = None);
+                if !APP_EXITING.with(|c| c.get()) {
+                    snagsoup_capture::release_wgc_pools();
+                    if !has_other_visible_ui_windows(cx, false, true) {
+                        if CapturePreferences::load_or_default().close_to_tray {
+                            handoff_to_tier0_tray(cx);
+                        } else {
+                            quit_snagsoup_application(cx);
+                        }
+                    }
+                }
+                true
+            });
             cx.new(move |_| EditorShellView::new(initial_file.clone()))
         },
     ) {
@@ -804,20 +902,22 @@ pub fn open_or_focus_capture_window(cx: &mut App) {
                 }
                 let close_to_tray = CapturePreferences::load_or_default().close_to_tray;
                 if close_to_tray {
-                    ensure_live_tray_icon(cx);
-                    if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
-                        let _ = snagsoup_ui_huds::hide_window_hwnd(hwnd);
+                    snagsoup_capture::release_wgc_pools();
+                    if has_other_visible_ui_windows(cx, true, false) {
+                        ensure_live_tray_icon(cx);
+                        if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
+                            let _ = snagsoup_ui_huds::hide_window_hwnd(hwnd);
+                        }
+                        let _ = snagsoup_win_platform::memory::reclaim_process_memory(None);
+                        false
+                    } else {
+                        ACTIVE_CAPTURE_WINDOW.with(|cell| *cell.borrow_mut() = None);
+                        handoff_to_tier0_tray(cx);
+                        true
                     }
-                    let _ = snagsoup_win_platform::memory::reclaim_process_memory(None);
-                    false
                 } else {
                     ACTIVE_CAPTURE_WINDOW.with(|cell| *cell.borrow_mut() = None);
-                    let editor_alive = ACTIVE_EDITOR_WINDOW.with(|cell| {
-                        cell.borrow()
-                            .as_ref()
-                            .is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
-                    });
-                    if !editor_alive {
+                    if !has_other_visible_ui_windows(cx, true, false) {
                         quit_snagsoup_application(cx);
                     }
                     true
@@ -890,6 +990,20 @@ pub fn open_editor_with_capture(
             if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
             }
+            window.on_window_should_close(cx, |_window, cx| {
+                ACTIVE_EDITOR_WINDOW.with(|cell| *cell.borrow_mut() = None);
+                if !APP_EXITING.with(|c| c.get()) {
+                    snagsoup_capture::release_wgc_pools();
+                    if !has_other_visible_ui_windows(cx, false, true) {
+                        if CapturePreferences::load_or_default().close_to_tray {
+                            handoff_to_tier0_tray(cx);
+                        } else {
+                            quit_snagsoup_application(cx);
+                        }
+                    }
+                }
+                true
+            });
             cx.new(move |_| {
                 let mut view = EditorShellView::new(None);
                 view.state.load_captured_bitmap(bmp, cursor_obj);
@@ -1029,6 +1143,9 @@ fn run_preset_immediate(
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(first_hwnd);
             }
         }
+        // Release WGC capture rings + shared WGC D3D11 device immediately once capture is delivered
+        // so all monitors' frame pools don't stay pinned while editing.
+        snagsoup_capture::release_wgc_pools();
     };
 
     if preset.selection_mode == SelectionMode::FullScreen && !start_in_video_mode {
@@ -1056,9 +1173,16 @@ fn run_preset_immediate(
             |req, cx| {
                 start_live_video_recording_flow(req, cx);
             },
-            move |_cx| {
+            move |cx| {
                 for &hwnd in &hidden_hwnds {
                     let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+                }
+                snagsoup_capture::release_wgc_pools();
+                if hidden_hwnds.is_empty()
+                    && !has_other_visible_ui_windows(cx, false, false)
+                    && CapturePreferences::load_or_default().close_to_tray
+                {
+                    handoff_to_tier0_tray(cx);
                 }
             },
         );
@@ -1067,9 +1191,6 @@ fn run_preset_immediate(
 
 /// Launch the GPUI Editor Window Shell (`W3-05`..`W3-16`), optionally opening a `.snagx` file.
 pub fn run_editor_window(initial_mode: ThemeMode, initial_file: Option<PathBuf>) {
-    let _ = std::thread::Builder::new()
-        .name("snagsoup-wgc-prewarm".into())
-        .spawn(|| snagsoup_capture::prewarm_wgc_monitor_sessions());
     create_application().run(move |cx: &mut App| {
         let prefs = CapturePreferences::load_or_default();
         let mode = if prefs.dark_theme {
@@ -1083,13 +1204,11 @@ pub fn run_editor_window(initial_mode: ThemeMode, initial_file: Option<PathBuf>)
         sync_all_live_hotkeys(&prefs, cx);
         open_or_focus_editor_window(initial_file.clone(), cx);
     });
+    cleanup_gpui_thread_locals();
 }
 
 /// Launch the Snagit-style GPUI Capture App Window (`W3-02`) wired to live screen capture & Editor handoff.
 pub fn run_capture_window(initial_mode: ThemeMode) {
-    let _ = std::thread::Builder::new()
-        .name("snagsoup-wgc-prewarm".into())
-        .spawn(|| snagsoup_capture::prewarm_wgc_monitor_sessions());
     create_application().run(move |cx: &mut App| {
         let prefs = CapturePreferences::load_or_default();
         let mode = if prefs.dark_theme {
@@ -1101,13 +1220,11 @@ pub fn run_capture_window(initial_mode: ThemeMode) {
         ensure_single_instance_ipc_listener(cx);
         open_or_focus_capture_window(cx);
     });
+    cleanup_gpui_thread_locals();
 }
 
 /// Launch the OneClick top-edge floating capture widget (`W3-02`) wired to live capture & Editor.
 pub fn run_oneclick_window(initial_mode: ThemeMode) {
-    let _ = std::thread::Builder::new()
-        .name("snagsoup-wgc-prewarm".into())
-        .spawn(|| snagsoup_capture::prewarm_wgc_monitor_sessions());
     create_application().run(move |cx: &mut App| {
         let prefs = CapturePreferences::load_or_default();
         cx.set_global(SnagTheme::for_mode(initial_mode));
@@ -1136,6 +1253,7 @@ pub fn run_oneclick_window(initial_mode: ThemeMode) {
         );
         cx.activate(true);
     });
+    cleanup_gpui_thread_locals();
 }
 
 /// Immediately freeze the desktop, open the fullscreen Selection Overlay, and open the
@@ -1154,6 +1272,7 @@ pub fn run_instant_capture_flow(initial_mode: ThemeMode) {
         sync_all_live_hotkeys(&prefs, cx);
         trigger_capture_preset(&CapturePreset::default(), cx);
     });
+    cleanup_gpui_thread_locals();
 }
 
 #[cfg(test)]
@@ -1175,10 +1294,10 @@ mod tests {
 
     #[test]
     fn app_title_and_titlebar_options_format() {
-        assert_eq!(APP_VERSION_FULL, "1.4.2.4");
-        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.4");
+        assert_eq!(APP_VERSION_FULL, "1.4.2.5");
+        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.5");
         let tb = default_titlebar_options();
         assert!(!tb.appears_transparent);
-        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.4"));
+        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.5"));
     }
 }

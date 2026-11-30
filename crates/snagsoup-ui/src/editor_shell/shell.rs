@@ -3926,6 +3926,7 @@ impl Render for EditorShellView {
             }
             let vp = self.state.viewport.clone();
             self.state.gpu_cache.sync_from_session(&mut self.state.session, &vp);
+            self.state.gpu_cache.flush_retired_images(window);
         }
 
         let create_probe = Rc::clone(&self.create_btn_bounds);

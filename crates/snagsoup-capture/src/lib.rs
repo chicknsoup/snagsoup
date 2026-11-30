@@ -22,6 +22,7 @@ pub use selection_modes::{
 };
 pub use wgc::{
     mark_wgc_sessions_dirty_for_window_hide, prewarm_wgc_device_pool, prewarm_wgc_monitor_sessions,
+    release_wgc_pools,
 };
 use std::fmt;
 
