@@ -461,21 +461,38 @@ mod tests {
             0
         );
 
-        // Verify `position_window_physical(..., topmost=true, activate=true)` strips `WS_EX_TOOLWINDOW`
-        // so Windows 10/11 Shell light-dismisses Start Menu / Search behind the frozen Selection Overlay.
+        // Verify `position_window_physical(..., topmost=true, activate=true)` preserves
+        // `WS_EX_TOOLWINDOW | WS_EX_TOPMOST` and strips `WS_CAPTION | WS_EX_WINDOWEDGE` so
+        // AppBars/menubars never push the fullscreen overlay below `rcWork.top`.
         assert!(is_immersive_shell_flyout_class("Windows.UI.Core.CoreWindow"));
         assert!(is_immersive_shell_flyout_class("XamlExplorerHostIslandWindow"));
         assert!(!is_immersive_shell_flyout_class("Notepad"));
 
         unsafe {
-            SetWindowLongW(hwnd, GWL_EXSTYLE, WS_EX_TOOLWINDOW as i32);
+            SetWindowLongW(hwnd, GWL_EXSTYLE, (WS_EX_TOOLWINDOW | WS_EX_WINDOWEDGE) as i32);
         }
         assert!(position_window_physical(hwnd as isize, 10, 10, 120, 60, true, true));
+        let style_after = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32;
         let ex_after = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+        assert_ne!(
+            style_after & WS_POPUP,
+            0,
+            "active Selection Overlay HWND must use WS_POPUP"
+        );
         assert_eq!(
+            style_after & (WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME),
+            0,
+            "active Selection Overlay HWND must strip caption/border styles"
+        );
+        assert_ne!(
             ex_after & WS_EX_TOOLWINDOW,
             0,
-            "active Selection Overlay HWND must strip WS_EX_TOOLWINDOW so Start Menu light-dismisses"
+            "active Selection Overlay HWND must preserve WS_EX_TOOLWINDOW so AppBars don't shift it"
+        );
+        assert_eq!(
+            ex_after & (WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME),
+            0,
+            "active Selection Overlay HWND must strip window edge/modal frame styles"
         );
 
         let _ = hide_window_hwnd(hwnd as isize);
