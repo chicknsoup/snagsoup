@@ -24,13 +24,22 @@ use crate::ocr::{OcrDocument, OcrLine, OcrWord, format_grab_text};
 
 const EMBEDDED_LATIN_VI_DICT_JSON: &str = include_str!("rec_latin_dict.json");
 
-struct NeuralOcrEngine {
-    det_session: LearningModelSession,
-    rec_session: LearningModelSession,
-    vocab: Vec<String>,
+/// RAII guard for a WinML `LearningModelSession` + `LearningModel` that calls `.Close()` on drop
+/// so ONNX Runtime's `BFCArena` CPU memory arena (`~100–584 MB`) is immediately returned to Windows
+/// via `VirtualFree` instead of staying pinned for the lifetime of the process.
+struct ScopedMlSession {
+    session: LearningModelSession,
+    model: LearningModel,
 }
 
-static NEURAL_ENGINE: OnceLock<Option<NeuralOcrEngine>> = OnceLock::new();
+impl Drop for ScopedMlSession {
+    fn drop(&mut self) {
+        let _ = self.session.Close();
+        let _ = self.model.Close();
+    }
+}
+
+static EMBEDDED_VOCAB: OnceLock<Option<Vec<String>>> = OnceLock::new();
 
 /// Locate `(det.onnx, rec_latin.onnx)` across packaged `dist/models/`, `%LOCALAPPDATA%\SnagSoup\models\`,
 /// or workspace `vendor/ocr-models/`.
@@ -80,9 +89,10 @@ pub fn locate_neural_ocr_models() -> Option<(PathBuf, PathBuf)> {
     None
 }
 
-/// Returns `true` if the offline Neural OCR models (`det.onnx` + `rec_latin.onnx`) are available.
+/// Returns `true` if the offline Neural OCR models (`det.onnx` + `rec_latin.onnx`) are available
+/// without loading ONNX Runtime or allocating any inference arena.
 pub fn is_neural_ocr_available() -> bool {
-    get_or_init_engine().is_some()
+    locate_neural_ocr_models().is_some() && get_vocab().is_some()
 }
 
 fn parse_embedded_vocab() -> Option<Vec<String>> {
@@ -95,32 +105,18 @@ fn parse_embedded_vocab() -> Option<Vec<String>> {
     if out.len() >= 100 { Some(out) } else { None }
 }
 
-fn load_engine_from_paths(det_path: &Path, rec_path: &Path) -> Option<NeuralOcrEngine> {
-    let vocab = parse_embedded_vocab()?;
-    let det_h = HSTRING::from(det_path.as_os_str());
-    let rec_h = HSTRING::from(rec_path.as_os_str());
-
-    let det_model = LearningModel::LoadFromFilePath(&det_h).ok()?;
-    let rec_model = LearningModel::LoadFromFilePath(&rec_h).ok()?;
-
-    let cpu_device = LearningModelDevice::Create(LearningModelDeviceKind::Cpu).ok()?;
-    let det_session = LearningModelSession::CreateFromModelOnDevice(&det_model, &cpu_device).ok()?;
-    let rec_session = LearningModelSession::CreateFromModelOnDevice(&rec_model, &cpu_device).ok()?;
-
-    Some(NeuralOcrEngine {
-        det_session,
-        rec_session,
-        vocab,
-    })
+fn get_vocab() -> Option<&'static [String]> {
+    EMBEDDED_VOCAB
+        .get_or_init(parse_embedded_vocab)
+        .as_deref()
 }
 
-fn get_or_init_engine() -> Option<&'static NeuralOcrEngine> {
-    NEURAL_ENGINE
-        .get_or_init(|| {
-            let (det, rec) = locate_neural_ocr_models()?;
-            load_engine_from_paths(&det, &rec)
-        })
-        .as_ref()
+fn create_scoped_cpu_session(model_path: &Path) -> Option<ScopedMlSession> {
+    let path_h = HSTRING::from(model_path.as_os_str());
+    let model = LearningModel::LoadFromFilePath(&path_h).ok()?;
+    let cpu_device = LearningModelDevice::Create(LearningModelDeviceKind::Cpu).ok()?;
+    let session = LearningModelSession::CreateFromModelOnDevice(&model, &cpu_device).ok()?;
+    Some(ScopedMlSession { session, model })
 }
 
 #[derive(Debug, Clone)]
@@ -169,7 +165,8 @@ where
     if !on_progress(0.05, "Loading neural OCR engine...") {
         return Err(CvOcrError::Cancelled);
     }
-    let engine = get_or_init_engine().ok_or(CvOcrError::OcrUnavailable)?;
+    let (det_path, rec_path) = locate_neural_ocr_models().ok_or(CvOcrError::OcrUnavailable)?;
+    let vocab = get_vocab().ok_or(CvOcrError::OcrUnavailable)?;
 
     // 1. Alpha-composite onto white RGB buffer
     if !on_progress(0.10, "Preparing image buffer...") {
@@ -177,11 +174,15 @@ where
     }
     let rgb_buf = flatten_rgba_to_rgb(width, height, rgba);
 
-    // 2. Detect text boxes with PP-OCRv4 DBNet
+    // 2. Detect text boxes with PP-OCRv4 DBNet, then immediately close & drop the DBNet session
+    //    so its large ONNX Runtime BFCArena (`~256–584 MB`) is freed before recognition begins.
     if !on_progress(0.14, "Detecting text regions...") {
         return Err(CvOcrError::Cancelled);
     }
-    let mut raw_boxes = detect_text_boxes_dbnet(&engine.det_session, width, height, &rgb_buf)?;
+    let mut raw_boxes = {
+        let det = create_scoped_cpu_session(&det_path).ok_or(CvOcrError::OcrUnavailable)?;
+        detect_text_boxes_dbnet(&det.session, width, height, &rgb_buf)?
+    };
 
     // Fallback for tight single-word/single-line crops where DBNet kernel might be too thin
     if raw_boxes.is_empty() && height <= 110 && width >= height {
@@ -210,21 +211,26 @@ where
         return Err(CvOcrError::Cancelled);
     }
 
-    // 4. Recognize each phrase crop via 64px Catmull-Rom + Polarity/Contrast Normalization + BiLSTM-CTC
+    // 4. Recognize each phrase crop via 64px Catmull-Rom + Polarity/Contrast Normalization + BiLSTM-CTC;
+    //    `rec` is closed & dropped immediately when this block exits (including on cancellation).
     let mut lines: Vec<OcrLine> = Vec::with_capacity(phrase_boxes.len());
-    for (idx, b) in phrase_boxes.iter().enumerate() {
-        if let Some(line) = recognize_phrase_box(engine, width, height, &rgb_buf, b)? {
-            if !line.text.trim().is_empty() {
-                lines.push(line);
+    {
+        let rec = create_scoped_cpu_session(&rec_path).ok_or(CvOcrError::OcrUnavailable)?;
+        for (idx, b) in phrase_boxes.iter().enumerate() {
+            if let Some(line) = recognize_phrase_box(&rec.session, vocab, width, height, &rgb_buf, b)?
+            {
+                if !line.text.trim().is_empty() {
+                    lines.push(line);
+                }
             }
-        }
-        let done = idx + 1;
-        let frac = 0.30 + 0.66 * (done as f32 / total_boxes as f32);
-        if !on_progress(
-            frac.clamp(0.30, 0.96),
-            &format!("Recognizing text ({done} / {total_boxes})..."),
-        ) {
-            return Err(CvOcrError::Cancelled);
+            let done = idx + 1;
+            let frac = 0.30 + 0.66 * (done as f32 / total_boxes as f32);
+            if !on_progress(
+                frac.clamp(0.30, 0.96),
+                &format!("Recognizing text ({done} / {total_boxes})..."),
+            ) {
+                return Err(CvOcrError::Cancelled);
+            }
         }
     }
 
@@ -581,7 +587,8 @@ fn group_and_merge_phrase_boxes(
 }
 
 fn recognize_phrase_box(
-    engine: &NeuralOcrEngine,
+    rec_session: &LearningModelSession,
+    vocab: &[String],
     img_w: u32,
     img_h: u32,
     rgb: &[u8],
@@ -632,10 +639,10 @@ fn recognize_phrase_box(
 
     let shape = [1i64, 1, target_h as i64, total_w as i64];
     let in_tensor = TensorFloat::CreateFromShapeArrayAndDataArray(&shape, &input_data)?;
-    let binding = LearningModelBinding::CreateFromSession(&engine.rec_session)?;
+    let binding = LearningModelBinding::CreateFromSession(rec_session)?;
     binding.Bind(&HSTRING::from("image"), &in_tensor)?;
 
-    let eval = engine.rec_session.Evaluate(&binding, &HSTRING::new())?;
+    let eval = rec_session.Evaluate(&binding, &HSTRING::new())?;
     let out_obj = eval.Outputs()?.Lookup(&HSTRING::from("logits"))?;
     let out_tensor: TensorFloat = out_obj.cast()?;
 
@@ -668,7 +675,7 @@ fn recognize_phrase_box(
             }
         }
         if best_c != 0 && best_c != prev_cls {
-            if let Some(tok) = engine.vocab.get(best_c) {
+            if let Some(tok) = vocab.get(best_c) {
                 // Softmax probability of winning token
                 let mut sum_exp = 0.0f32;
                 for &v in row {
