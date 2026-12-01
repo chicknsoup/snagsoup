@@ -15,7 +15,7 @@ use windows::Win32::Foundation::POINT as ComPoint;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
-use windows::core::VARIANT;
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationValuePattern, TreeScope_Descendants,
     UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ValuePatternId,

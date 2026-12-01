@@ -19,7 +19,7 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize, STGM_READ,
 };
-use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::core::GUID;
 
 /// Target mixer output sample rate (48 kHz Stereo for AAC Media Foundation).

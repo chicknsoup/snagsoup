@@ -15,9 +15,9 @@ use windows::Win32::Media::MediaFoundation::{
     MF_SOURCE_READERF_ENDOFSTREAM, MFCreateAttributes, MFCreateMediaType,
     MFCreateSourceReaderFromURL, MFMediaType_Video, MFVideoArea, MFVideoFormat_RGB32,
 };
-use windows::Win32::System::Com::StructuredStorage::PropVariantToInt64;
+use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantToInt64};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
-use windows::core::{GUID, HSTRING, Interface, PROPVARIANT};
+use windows::core::{GUID, HSTRING, Interface};
 
 /// Probed metadata of an MP4 video file.
 #[derive(Debug, Clone, Copy, PartialEq)]

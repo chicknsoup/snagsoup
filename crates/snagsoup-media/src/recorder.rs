@@ -128,7 +128,7 @@ pub fn create_d3d11_video_device() -> Result<(ID3D11Device, IMFDXGIDeviceManager
         D3D11CreateDevice(
             None,
             D3D_DRIVER_TYPE_HARDWARE,
-            None,
+            windows::Win32::Foundation::HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
             Some(&feature_levels),
             D3D11_SDK_VERSION,

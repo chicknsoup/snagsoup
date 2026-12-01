@@ -198,7 +198,7 @@ fn recognize_rgba_winrt_enhanced(
         BitmapAlphaMode::Premultiplied,
     )?;
 
-    let result = engine.RecognizeAsync(&soft_bmp)?.get()?;
+    let result = engine.RecognizeAsync(&soft_bmp)?.join()?;
     let text_angle = result.TextAngle().ok().and_then(|r| r.GetDouble().ok());
     let inv_scale = 1.0 / (scale as f64);
     let pad_f = pad as f64;

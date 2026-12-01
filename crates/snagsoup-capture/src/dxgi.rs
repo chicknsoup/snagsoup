@@ -103,7 +103,7 @@ impl DxgiCapturer {
                 D3D11CreateDevice(
                     &adapter_base,
                     D3D_DRIVER_TYPE_UNKNOWN,
-                    None,
+                    windows::Win32::Foundation::HMODULE::default(),
                     D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                     Some(&feature_levels),
                     D3D11_SDK_VERSION,

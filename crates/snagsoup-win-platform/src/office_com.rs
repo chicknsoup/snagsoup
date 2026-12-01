@@ -10,7 +10,8 @@ use windows::Win32::System::Com::{
     DISPATCH_PROPERTYPUT, DISPPARAMS, EXCEPINFO, IDispatch,
 };
 use windows::Win32::System::Ole::{DISPID_PROPERTYPUT, GetActiveObject};
-use windows::core::{BSTR, GUID, HSTRING, Interface, PCWSTR, VARIANT};
+use windows::Win32::System::Variant::VARIANT;
+use windows::core::{BSTR, GUID, HSTRING, Interface, PCWSTR};
 use windows_sys::Win32::Foundation::{FreeLibrary, GetLastError};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 

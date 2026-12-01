@@ -5,8 +5,8 @@
 use crate::PlatformError;
 use std::path::PathBuf;
 use windows::Win32::Foundation::{
-    BOOL, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC,
-    E_NOTIMPL, HGLOBAL, S_OK,
+    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC, E_NOTIMPL,
+    HGLOBAL, S_OK,
 };
 use windows::Win32::System::Com::{
     DVASPECT_CONTENT, FORMATETC, IAdviseSink, IDataObject, IDataObject_Impl, IEnumFORMATETC,
@@ -21,7 +21,7 @@ use windows::Win32::System::Ole::{
 };
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::SHCreateStdEnumFmtEtc;
-use windows::core::{Error, HRESULT, Result as WinResult, implement};
+use windows::core::{BOOL, Error, HRESULT, Ref, Result as WinResult, implement};
 use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
 
 fn cf_png_format() -> u16 {
@@ -55,7 +55,7 @@ fn alloc_hglobal(bytes: &[u8]) -> WinResult<HGLOBAL> {
     let hglobal = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }?;
     let ptr = unsafe { GlobalLock(hglobal) } as *mut u8;
     if ptr.is_null() {
-        return Err(Error::from_win32());
+        return Err(Error::from_thread());
     }
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
@@ -169,7 +169,7 @@ impl IDataObject_Impl for SnagDataObject_Impl {
         &self,
         _pformatetc: *const FORMATETC,
         _advf: u32,
-        _padvsink: Option<&IAdviseSink>,
+        _padvsink: Ref<'_, IAdviseSink>,
     ) -> WinResult<u32> {
         Err(Error::from(E_NOTIMPL))
     }
@@ -271,7 +271,7 @@ mod tests {
         let bytes = unsafe { std::slice::from_raw_parts(ptr, size) }.to_vec();
         unsafe {
             let _ = GlobalUnlock(hglobal);
-            let _ = GlobalFree(hglobal);
+            let _ = GlobalFree(Some(hglobal));
         }
         assert_eq!(bytes, build_dropfiles_hdrop(&paths));
 
@@ -291,7 +291,7 @@ mod tests {
         let out_png = unsafe { std::slice::from_raw_parts(ptr_png, sz_png) }.to_vec();
         unsafe {
             let _ = GlobalUnlock(hg_png);
-            let _ = GlobalFree(hg_png);
+            let _ = GlobalFree(Some(hg_png));
         }
         assert_eq!(out_png, fake_png);
 
