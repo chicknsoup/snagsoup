@@ -26,10 +26,10 @@ use gpui::{
 };
 
 /// 4-component build version string (`x.x.x.x`).
-pub const APP_VERSION_FULL: &str = "1.4.2.6";
+pub const APP_VERSION_FULL: &str = "1.4.2.7";
 
 /// Canonical application window title (`SnagSoup vx.x.x.x`).
-pub const APP_TITLE: &str = "SnagSoup v1.4.2.6";
+pub const APP_TITLE: &str = "SnagSoup v1.4.2.7";
 
 /// Standard native Windows 11 titlebar configuration displaying `[Emerald S Icon] SnagSoup v1.0.0.0`.
 pub fn default_titlebar_options() -> TitlebarOptions {
@@ -80,7 +80,7 @@ use snagsoup_model::{CaptureKind, CaptureObject, CapturePreset, RectF, Selection
 
 use crate::capture_shell::capture_window::{
     ABOUT_DIALOG_HEIGHT, ABOUT_DIALOG_WIDTH, AboutDialogView, CAPTURE_WIN_COMPACT_HEIGHT,
-    CAPTURE_WIN_WIDTH, CapturePreferences, CapturePreferencesView, PREFS_DIALOG_HEIGHT,
+    CAPTURE_WIN_WIDTH, CapturePreferences, CapturePreferencesView, HotkeySlot, PREFS_DIALOG_HEIGHT,
     PREFS_DIALOG_WIDTH, PreferencesTab,
 };
 use crate::capture_shell::overlay::{
@@ -139,6 +139,7 @@ thread_local! {
     static ACTIVE_RECORDING_HUD: RefCell<Option<WindowHandle<LiveRecordingHudView>>> = const { RefCell::new(None) };
     static LAST_CAPTURE_RECT: RefCell<Option<RectF>> = const { RefCell::new(None) };
     static LIVE_HOTKEY_MGR: RefCell<Option<Arc<snagsoup_win_platform::hotkey::HotkeyManager>>> = const { RefCell::new(None) };
+    static LIVE_HOTKEY_STATUSES: RefCell<std::collections::HashMap<HotkeySlot, snagsoup_win_platform::hotkey::HotkeyAvailability>> = RefCell::new(std::collections::HashMap::new());
     static LIVE_HOTKEY_WAKE: RefCell<Option<Arc<AsyncWakeSignal>>> = const { RefCell::new(None) };
     static LIVE_TRAY_ICON: RefCell<Option<Arc<snagsoup_win_platform::tray::TrayIcon>>> = const { RefCell::new(None) };
     static LIVE_INSTANCE_GUARD: RefCell<Option<Arc<snagsoup_win_platform::single_instance::SingleInstanceGuard>>> = const { RefCell::new(None) };
@@ -482,6 +483,11 @@ fn toggle_show_hide_app_window(cx: &mut App) {
     }
 }
 
+pub(crate) fn current_live_hotkey_statuses(
+) -> std::collections::HashMap<HotkeySlot, snagsoup_win_platform::hotkey::HotkeyAvailability> {
+    LIVE_HOTKEY_STATUSES.with(|cell| cell.borrow().clone())
+}
+
 fn sync_all_live_hotkeys(prefs: &CapturePreferences, cx: &mut App) {
     let mut newly_created: Option<(
         std::sync::Weak<snagsoup_win_platform::hotkey::HotkeyManager>,
@@ -504,24 +510,50 @@ fn sync_all_live_hotkeys(prefs: &CapturePreferences, cx: &mut App) {
         borrow.clone()
     });
 
+    let mut statuses = std::collections::HashMap::new();
     if let Some(ref mgr) = mgr_opt {
         let _ = mgr.enable_ll_hook_fallback(true);
-        let slots: &[(i32, &str)] = &[
-            (HK_ID_GLOBAL_CAPTURE, &prefs.global_capture_hotkey),
-            (HK_ID_REPEAT_CAPTURE, &prefs.repeat_last_capture_hotkey),
-            (HK_ID_SHOW_HIDE_APP, &prefs.show_hide_hotkey),
-            (HK_ID_VIDEO_REC_PAUSE, &prefs.video_record_pause_hotkey),
-            (HK_ID_VIDEO_STOP, &prefs.video_stop_hotkey),
+        let slots: &[(i32, HotkeySlot, &str)] = &[
+            (
+                HK_ID_GLOBAL_CAPTURE,
+                HotkeySlot::GlobalCapture,
+                &prefs.global_capture_hotkey,
+            ),
+            (
+                HK_ID_REPEAT_CAPTURE,
+                HotkeySlot::RepeatLastCapture,
+                &prefs.repeat_last_capture_hotkey,
+            ),
+            (
+                HK_ID_SHOW_HIDE_APP,
+                HotkeySlot::ShowHideApp,
+                &prefs.show_hide_hotkey,
+            ),
+            (
+                HK_ID_VIDEO_REC_PAUSE,
+                HotkeySlot::VideoRecordPause,
+                &prefs.video_record_pause_hotkey,
+            ),
+            (
+                HK_ID_VIDEO_STOP,
+                HotkeySlot::VideoStop,
+                &prefs.video_stop_hotkey,
+            ),
         ];
-        for &(id, key_str) in slots {
+        for &(id, slot, key_str) in slots {
             let _ = mgr.unregister(id);
             if let Some(spec) =
                 snagsoup_win_platform::hotkey::HotkeySpec::from_display_str(id, key_str)
             {
-                let _ = mgr.register(spec);
+                if let Ok(avail) = mgr.register(spec) {
+                    statuses.insert(slot, avail);
+                }
             }
         }
     }
+    LIVE_HOTKEY_STATUSES.with(|cell| {
+        *cell.borrow_mut() = statuses;
+    });
 
     if let Some((weak_mgr, wake_sig)) = newly_created {
         cx.spawn(async move |cx| {
@@ -621,6 +653,7 @@ pub fn open_or_focus_preferences_window(tab: PreferencesTab, cx: &mut App) {
             if handle
                 .update(cx, |view, window, cx| {
                     view.tab = tab;
+                    view.refresh_hotkey_statuses(current_live_hotkey_statuses());
                     if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                         let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
                     }
@@ -1294,10 +1327,10 @@ mod tests {
 
     #[test]
     fn app_title_and_titlebar_options_format() {
-        assert_eq!(APP_VERSION_FULL, "1.4.2.6");
-        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.6");
+        assert_eq!(APP_VERSION_FULL, "1.4.2.7");
+        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.7");
         let tb = default_titlebar_options();
         assert!(!tb.appears_transparent);
-        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.6"));
+        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.7"));
     }
 }

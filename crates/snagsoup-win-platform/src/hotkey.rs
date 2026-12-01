@@ -517,32 +517,56 @@ fn hotkey_thread_main(
                                     !(owner == &owner_key && s.id == spec.id)
                                 });
                             }
-                            let ok = unsafe {
-                                RegisterHotKey(hwnd, spec.id, spec.modifiers.bits(), spec.vk)
-                            };
-                            let status = if ok != 0 {
-                                active_ids.insert(spec.id);
-                                HotkeyAvailability::Registered
-                            } else {
-                                let err = unsafe { GetLastError() };
-                                if ll_enabled {
-                                    if let Ok(mut list) = LL_HOOK_SPECS.lock() {
-                                        list.push((
-                                            owner_key,
-                                            spec,
-                                            events_tx.clone(),
-                                            Arc::clone(&notify_cb),
-                                        ));
+
+                            // On Windows 11 (especially newer builds like 26300), RegisterHotKey
+                            // for VK_SNAPSHOT can return success without delivering WM_HOTKEY to an
+                            // HWND_MESSAGE window or blocking the default OS screenshot capture.
+                            // When WH_KEYBOARD_LL is active, always route VK_SNAPSHOT through it.
+                            let force_ll =
+                                ll_enabled && !ll_hook.is_null() && spec.vk == VK_SNAPSHOT as u32;
+                            let status = if force_ll {
+                                if active_ids.remove(&spec.id) {
+                                    unsafe {
+                                        UnregisterHotKey(hwnd, spec.id);
                                     }
                                 }
-                                if err == ERROR_HOTKEY_ALREADY_REGISTERED {
-                                    if spec.vk == VK_SNAPSHOT as u32 {
-                                        HotkeyAvailability::ConflictOsSnippingTool
-                                    } else {
-                                        HotkeyAvailability::AlreadyRegistered
-                                    }
+                                if let Ok(mut list) = LL_HOOK_SPECS.lock() {
+                                    list.push((
+                                        owner_key,
+                                        spec,
+                                        events_tx.clone(),
+                                        Arc::clone(&notify_cb),
+                                    ));
+                                }
+                                HotkeyAvailability::Registered
+                            } else {
+                                let ok = unsafe {
+                                    RegisterHotKey(hwnd, spec.id, spec.modifiers.bits(), spec.vk)
+                                };
+                                if ok != 0 {
+                                    active_ids.insert(spec.id);
+                                    HotkeyAvailability::Registered
                                 } else {
-                                    HotkeyAvailability::Failed(err)
+                                    let err = unsafe { GetLastError() };
+                                    if ll_enabled && !ll_hook.is_null() {
+                                        if let Ok(mut list) = LL_HOOK_SPECS.lock() {
+                                            list.push((
+                                                owner_key,
+                                                spec,
+                                                events_tx.clone(),
+                                                Arc::clone(&notify_cb),
+                                            ));
+                                        }
+                                    }
+                                    if err == ERROR_HOTKEY_ALREADY_REGISTERED {
+                                        if spec.vk == VK_SNAPSHOT as u32 {
+                                            HotkeyAvailability::ConflictOsSnippingTool
+                                        } else {
+                                            HotkeyAvailability::AlreadyRegistered
+                                        }
+                                    } else {
+                                        HotkeyAvailability::Failed(err)
+                                    }
                                 }
                             };
                             let _ = reply.send(status);
@@ -590,6 +614,7 @@ fn hotkey_thread_main(
 }
 
 static SNAPSHOT_DOWN_SEEN: AtomicBool = AtomicBool::new(false);
+static SNAPSHOT_SWALLOWED: AtomicBool = AtomicBool::new(false);
 static LAST_HELD_LL_VK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 unsafe extern "system" fn ll_keyboard_proc(
@@ -611,9 +636,18 @@ unsafe extern "system" fn ll_keyboard_proc(
         let should_eval = if vk == VK_SNAPSHOT as u32 {
             if is_down {
                 SNAPSHOT_DOWN_SEEN.store(true, Ordering::SeqCst);
+                SNAPSHOT_SWALLOWED.store(false, Ordering::SeqCst);
                 true
             } else if is_up {
-                !SNAPSHOT_DOWN_SEEN.swap(false, Ordering::SeqCst)
+                if SNAPSHOT_DOWN_SEEN.swap(false, Ordering::SeqCst) {
+                    if SNAPSHOT_SWALLOWED.swap(false, Ordering::SeqCst) {
+                        return 1; // Swallow matching KEYUP so Windows doesn't capture on release.
+                    }
+                    false
+                } else {
+                    SNAPSHOT_SWALLOWED.store(false, Ordering::SeqCst);
+                    true
+                }
             } else {
                 false
             }
@@ -627,6 +661,10 @@ unsafe extern "system" fn ll_keyboard_proc(
             let ctrl = unsafe { ((GetAsyncKeyState(0x11) as u16) & 0x8000) != 0 };
             let alt = unsafe { ((GetAsyncKeyState(0x12) as u16) & 0x8000) != 0 };
             let shift = unsafe { ((GetAsyncKeyState(0x10) as u16) & 0x8000) != 0 };
+            let win = unsafe {
+                (((GetAsyncKeyState(0x5B) as u16) & 0x8000) != 0)
+                    || (((GetAsyncKeyState(0x5C) as u16) & 0x8000) != 0)
+            };
 
             let mut fire_cb: Option<Arc<dyn Fn() + Send + Sync>> = None;
             let mut matched = false;
@@ -637,7 +675,12 @@ unsafe extern "system" fn ll_keyboard_proc(
                         let want_ctrl = (bits & MOD_CONTROL) != 0;
                         let want_alt = (bits & MOD_ALT) != 0;
                         let want_shift = (bits & MOD_SHIFT) != 0;
-                        if ctrl == want_ctrl && alt == want_alt && shift == want_shift {
+                        let want_win = (bits & MOD_WIN) != 0;
+                        if ctrl == want_ctrl
+                            && alt == want_alt
+                            && shift == want_shift
+                            && win == want_win
+                        {
                             let _ = tx.send(HotkeyEvent { id: spec.id });
                             fire_cb = hook_cb.lock().ok().and_then(|g| g.clone());
                             matched = true;
@@ -647,6 +690,9 @@ unsafe extern "system" fn ll_keyboard_proc(
                 }
             }
             if matched {
+                if vk == VK_SNAPSHOT as u32 && is_down {
+                    SNAPSHOT_SWALLOWED.store(true, Ordering::SeqCst);
+                }
                 if let Some(cb) = fire_cb {
                     cb();
                 }
@@ -713,6 +759,21 @@ mod tests {
         );
         if status == HotkeyAvailability::Registered {
             assert!(mgr.unregister(2001).expect("unregister should succeed"));
+        }
+    }
+
+    #[test]
+    fn print_screen_hotkey_with_ll_hook_registers_via_hook() {
+        let mgr = HotkeyManager::new().expect("HotkeyManager should start");
+        let ll_ok = mgr
+            .enable_ll_hook_fallback(true)
+            .expect("enable_ll_hook_fallback IPC should succeed");
+        if ll_ok {
+            let status = mgr
+                .register(HotkeySpec::print_screen(2002))
+                .expect("PrintScreen register IPC should succeed");
+            assert_eq!(status, HotkeyAvailability::Registered);
+            assert!(mgr.unregister(2002).expect("unregister should succeed"));
         }
     }
 }

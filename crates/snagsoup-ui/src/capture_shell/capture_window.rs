@@ -3,6 +3,7 @@
 //! Dedicated `AboutDialogView`, and Redesigned 3-Tab `CapturePreferencesView`
 //! (`General`, `Capture`, `Hotkeys` with Win32 hardware key polling).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -16,7 +17,8 @@ use snagsoup_model::{
     CaptureKind, CapturePreset, SelectionMode, TimedCaptureConfig, VideoCaptureConfig,
 };
 use snagsoup_win_platform::hotkey::{
-    RecordedKeyAction, begin_hotkey_recording, end_hotkey_recording, poll_hotkey_recording_input,
+    HotkeyAvailability, RecordedKeyAction, begin_hotkey_recording, end_hotkey_recording,
+    poll_hotkey_recording_input,
 };
 
 use crate::icons::SnagIcon;
@@ -90,7 +92,7 @@ pub enum PreferencesTab {
 }
 
 /// Which hotkey slot is currently listening for a live keyboard shortcut press.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HotkeySlot {
     GlobalCapture,
     RepeatLastCapture,
@@ -270,6 +272,16 @@ impl CapturePreferences {
         self.video_record_pause_hotkey = def.video_record_pause_hotkey;
         self.video_stop_hotkey = def.video_stop_hotkey;
         self.show_hide_hotkey = def.show_hide_hotkey;
+    }
+
+    pub fn get_slot(&self, slot: HotkeySlot) -> &str {
+        match slot {
+            HotkeySlot::GlobalCapture => &self.global_capture_hotkey,
+            HotkeySlot::RepeatLastCapture => &self.repeat_last_capture_hotkey,
+            HotkeySlot::VideoRecordPause => &self.video_record_pause_hotkey,
+            HotkeySlot::VideoStop => &self.video_stop_hotkey,
+            HotkeySlot::ShowHideApp => &self.show_hide_hotkey,
+        }
     }
 
     pub fn set_slot(&mut self, slot: HotkeySlot, value: String) {
@@ -634,6 +646,8 @@ impl CaptureWindowState {
 pub struct CapturePreferencesView {
     pub tab: PreferencesTab,
     pub draft: CapturePreferences,
+    saved_prefs: CapturePreferences,
+    hotkey_statuses: HashMap<HotkeySlot, HotkeyAvailability>,
     pub recording_slot: Option<HotkeySlot>,
     recording_seq: u64,
     on_saved: Option<Rc<dyn Fn(&CapturePreferences, &mut App) + 'static>>,
@@ -641,13 +655,23 @@ pub struct CapturePreferencesView {
 
 impl CapturePreferencesView {
     pub fn new(initial_tab: PreferencesTab) -> Self {
+        let loaded = CapturePreferences::load_or_default();
         Self {
             tab: initial_tab,
-            draft: CapturePreferences::load_or_default(),
+            draft: loaded.clone(),
+            saved_prefs: loaded,
+            hotkey_statuses: crate::current_live_hotkey_statuses(),
             recording_slot: None,
             recording_seq: 0,
             on_saved: None,
         }
+    }
+
+    pub fn refresh_hotkey_statuses(
+        &mut self,
+        statuses: HashMap<HotkeySlot, HotkeyAvailability>,
+    ) {
+        self.hotkey_statuses = statuses;
     }
 
     pub fn with_on_saved(
@@ -770,6 +794,43 @@ impl CapturePreferencesView {
             "None".to_string()
         };
 
+        let saved_val = self.saved_prefs.get_slot(slot);
+        let is_modified = !current_val.trim().eq_ignore_ascii_case(saved_val.trim());
+        let (status_color, status_text) = if !has_key {
+            if is_modified {
+                (
+                    gpui::Hsla::from(rgb(0x2563EB)),
+                    "Pending — click OK to clear".to_string(),
+                )
+            } else {
+                (theme.text_muted, "Not set".to_string())
+            }
+        } else if is_modified {
+            (
+                gpui::Hsla::from(rgb(0x2563EB)),
+                "Pending — click OK to apply".to_string(),
+            )
+        } else {
+            match self.hotkey_statuses.get(&slot) {
+                Some(HotkeyAvailability::Registered) => {
+                    (gpui::Hsla::from(rgb(0x16A34A)), "Registered".to_string())
+                }
+                Some(HotkeyAvailability::ConflictOsSnippingTool) => (
+                    gpui::Hsla::from(rgb(0xD97706)),
+                    "Conflict (Snipping Tool)".to_string(),
+                ),
+                Some(HotkeyAvailability::AlreadyRegistered) => (
+                    gpui::Hsla::from(rgb(0xD97706)),
+                    "Conflict (in use by another app)".to_string(),
+                ),
+                Some(HotkeyAvailability::Failed(code)) => (
+                    gpui::Hsla::from(rgb(0xDC2626)),
+                    format!("Failed (Win32 error {code})"),
+                ),
+                None => (theme.text_muted, "Not registered".to_string()),
+            }
+        };
+
         div()
             .flex()
             .flex_row()
@@ -778,9 +839,35 @@ impl CapturePreferencesView {
             .py(px(4.0))
             .child(
                 div()
-                    .text_sm()
-                    .text_color(theme.text_primary)
-                    .child(label),
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.text_primary)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(5.0))
+                            .child(
+                                div()
+                                    .w(px(6.0))
+                                    .h(px(6.0))
+                                    .rounded_full()
+                                    .bg(status_color),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(status_color)
+                                    .child(status_text),
+                            ),
+                    ),
             )
             .child(
                 div()
