@@ -9,7 +9,9 @@ use windows_sys::Win32::Foundation::{GetLastError, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlush, DwmSetWindowAttribute,
 };
-use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows_sys::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId,
+};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, SetFocus,
@@ -17,8 +19,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, FindWindowW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
     GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible,
-    PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongW,
     SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WS_BORDER, WS_CAPTION,
     WS_DLGFRAME, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -295,6 +298,59 @@ pub fn is_window_visible_hwnd(hwnd: isize) -> bool {
         return false;
     }
     unsafe { IsWindowVisible(hwnd as HWND) != 0 }
+}
+
+/// Capture the current foreground `HWND` if it belongs to an external application
+/// (not this process, visible, and not an immersive Windows Shell flyout).
+pub fn capture_external_foreground_hwnd() -> Option<isize> {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() || IsWindowVisible(fg) == 0 {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(fg, &mut pid);
+        if pid == 0 || pid == GetCurrentProcessId() {
+            return None;
+        }
+        if is_immersive_shell_flyout_class(&hwnd_class_name(fg)) {
+            return None;
+        }
+        Some(fg as isize)
+    }
+}
+
+/// Return foreground focus to a previously captured external `HWND` if it is still valid,
+/// visible, and not minimized.
+pub fn focus_external_hwnd(hwnd: isize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let w = hwnd as HWND;
+    unsafe {
+        if IsWindow(w) == 0 || IsWindowVisible(w) == 0 || IsIconic(w) != 0 {
+            return false;
+        }
+        SetForegroundWindow(w) != 0
+    }
+}
+
+/// Show a hidden Win32 `HWND` without activating or stealing foreground focus, and re-enable
+/// normal DWM window transitions.
+pub fn show_window_noactivate_hwnd(hwnd: isize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    unsafe {
+        let _ = ShowWindow(hwnd as HWND, SW_SHOWNOACTIVATE);
+        let _ = DwmSetWindowAttribute(
+            hwnd as HWND,
+            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+            &0u32 as *const _ as *const _,
+            size_of::<u32>() as u32,
+        );
+        true
+    }
 }
 
 /// Restore (`SW_RESTORE` if minimized, otherwise `SW_SHOW`), raise to `HWND_TOP`, focus a

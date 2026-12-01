@@ -13,10 +13,12 @@ pub mod video_from_images_view;
 
 pub use all_in_one_hud::{AllInOneAction, AllInOneHudView, ResizeHandle};
 pub use exclude_capture::{
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, extract_hwnd, force_foreground_overlay_hwnd,
-    get_cursor_physical_pos, get_window_exclude_from_capture, hide_window_hwnd, hide_windows_batch,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, capture_external_foreground_hwnd, extract_hwnd,
+    focus_external_hwnd, force_foreground_overlay_hwnd, get_cursor_physical_pos,
+    get_window_exclude_from_capture, hide_window_hwnd, hide_windows_batch,
     is_immersive_shell_flyout_class, is_window_visible_hwnd, position_window_physical,
     query_hwnd_physical_rect_and_dpi, restore_and_focus_hwnd, set_window_exclude_from_capture,
+    show_window_noactivate_hwnd,
 };
 pub use panoramic_hud::{PanoramicHudView, ScrollSpeedStatus};
 pub use recording_hud::{RecordingHudView, RecordingPhase, format_mm_ss};

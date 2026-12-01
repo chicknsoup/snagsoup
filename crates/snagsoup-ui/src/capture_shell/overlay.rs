@@ -847,6 +847,7 @@ fn open_overlay_windows_internal(
     let windows: Vec<WindowInfo> = hierarchy.iter().map(|e| e.top_window.clone()).collect();
     let gpui_displays = cx.displays();
     let cursor_pos = snagsoup_ui_huds::get_cursor_physical_pos();
+    let prev_foreground_hwnd = snagsoup_ui_huds::capture_external_foreground_hwnd();
     let on_captured = Rc::new(on_captured);
     let on_record_video = Rc::new(on_record_video);
     let on_cancel = Rc::new(on_cancel);
@@ -1065,6 +1066,7 @@ fn open_overlay_windows_internal(
                     view.all_overlay_images = Some(images_for_close);
                     view.on_record_video = Some(on_vid_cb);
                     view.on_cancel = Some(on_cancel_cb);
+                    view.prev_foreground_hwnd = prev_foreground_hwnd;
                     view.on_scrolling_capture = Some(Rc::new(move |global_rect, cx| {
                         std::thread::sleep(Duration::from_millis(35));
                         if let Some(stitched) = capture_scrolling_region(global_rect) {
@@ -1148,6 +1150,7 @@ pub struct SelectionOverlayView {
     on_record_video: Option<Rc<dyn Fn(VideoRecordRequest, &mut App) + 'static>>,
     on_scrolling_capture: Option<Rc<dyn Fn(PhysicalRect, &mut App) + 'static>>,
     on_cancel: Option<Rc<dyn Fn(&mut App) + 'static>>,
+    prev_foreground_hwnd: Option<isize>,
 }
 
 impl SelectionOverlayView {
@@ -1183,6 +1186,7 @@ impl SelectionOverlayView {
             on_record_video: None,
             on_scrolling_capture: None,
             on_cancel: None,
+            prev_foreground_hwnd: None,
         }
     }
 
@@ -1211,6 +1215,7 @@ impl SelectionOverlayView {
             on_record_video: None,
             on_scrolling_capture: None,
             on_cancel: None,
+            prev_foreground_hwnd: None,
         }
     }
 
@@ -1276,6 +1281,11 @@ impl SelectionOverlayView {
         let cb = self.on_cancel.take();
         self.on_complete = None;
         self.release_overlay_images(window, cx);
+        // Restore focus to the previously active external app WHILE this overlay still owns
+        // Win32 foreground permission, before hiding/destroying the overlay windows.
+        if let Some(prev_fg) = self.prev_foreground_hwnd.take() {
+            let _ = snagsoup_ui_huds::focus_external_hwnd(prev_fg);
+        }
         self.dismiss_overlays(window, cx);
         if let Some(cb) = cb {
             cb(cx);

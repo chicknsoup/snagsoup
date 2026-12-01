@@ -26,10 +26,10 @@ use gpui::{
 };
 
 /// 4-component build version string (`x.x.x.x`).
-pub const APP_VERSION_FULL: &str = "1.4.2.7";
+pub const APP_VERSION_FULL: &str = "1.4.2.8";
 
 /// Canonical application window title (`SnagSoup vx.x.x.x`).
-pub const APP_TITLE: &str = "SnagSoup v1.4.2.7";
+pub const APP_TITLE: &str = "SnagSoup v1.4.2.8";
 
 /// Standard native Windows 11 titlebar configuration displaying `[Emerald S Icon] SnagSoup v1.0.0.0`.
 pub fn default_titlebar_options() -> TitlebarOptions {
@@ -452,7 +452,13 @@ fn trigger_repeat_last_capture(cx: &mut App) {
         snagsoup_capture::release_wgc_pools();
     } else {
         preset.selection_mode = SelectionMode::FullScreen;
-        run_preset_immediate(&preset, prefs.auto_copy_to_clipboard, hidden_hwnds, cx);
+        run_preset_immediate(
+            &preset,
+            prefs.auto_copy_to_clipboard,
+            hidden_hwnds,
+            None,
+            cx,
+        );
     }
 }
 
@@ -1076,6 +1082,7 @@ pub fn trigger_capture_preset_from_window(
     cx: &mut App,
 ) {
     let prefs = CapturePreferences::load_or_default();
+    let prev_external_fg = snagsoup_ui_huds::capture_external_foreground_hwnd();
     let hidden_hwnds: Vec<isize> = if prefs.hide_snagsoup_before_capturing {
         let mut candidates = Vec::new();
         if let Some(hwnd) = caller_hwnd {
@@ -1114,12 +1121,18 @@ pub fn trigger_capture_preset_from_window(
                 .timer(std::time::Duration::from_secs(secs))
                 .await;
             let _ = cx.update(|cx| {
-                run_preset_immediate(&immediate, auto_copy, hidden_hwnds.clone(), cx);
+                run_preset_immediate(
+                    &immediate,
+                    auto_copy,
+                    hidden_hwnds.clone(),
+                    prev_external_fg,
+                    cx,
+                );
             });
         })
         .detach();
     } else {
-        run_preset_immediate(preset, auto_copy, hidden_hwnds, cx);
+        run_preset_immediate(preset, auto_copy, hidden_hwnds, prev_external_fg, cx);
     }
 }
 
@@ -1127,6 +1140,7 @@ fn run_preset_immediate(
     preset: &CapturePreset,
     auto_copy_to_clipboard: bool,
     hidden_hwnds: Vec<isize>,
+    prev_external_fg: Option<isize>,
     cx: &mut App,
 ) {
     let copy_clip = preset.copy_to_clipboard || auto_copy_to_clipboard;
@@ -1207,8 +1221,15 @@ fn run_preset_immediate(
                 start_live_video_recording_flow(req, cx);
             },
             move |cx| {
-                for &hwnd in &hidden_hwnds {
-                    let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+                if let Some(prev_fg) = prev_external_fg {
+                    for &hwnd in &hidden_hwnds {
+                        let _ = snagsoup_ui_huds::show_window_noactivate_hwnd(hwnd);
+                    }
+                    let _ = snagsoup_ui_huds::focus_external_hwnd(prev_fg);
+                } else {
+                    for &hwnd in &hidden_hwnds {
+                        let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+                    }
                 }
                 snagsoup_capture::release_wgc_pools();
                 if hidden_hwnds.is_empty()
@@ -1327,10 +1348,10 @@ mod tests {
 
     #[test]
     fn app_title_and_titlebar_options_format() {
-        assert_eq!(APP_VERSION_FULL, "1.4.2.7");
-        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.7");
+        assert_eq!(APP_VERSION_FULL, "1.4.2.8");
+        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.8");
         let tb = default_titlebar_options();
         assert!(!tb.appears_transparent);
-        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.7"));
+        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.8"));
     }
 }
