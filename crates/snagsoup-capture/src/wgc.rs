@@ -542,6 +542,15 @@ impl WgcMonitorSession {
         let h = copy_h as usize;
         let row_bytes = w * 4;
         let row_pitch = mapped.RowPitch as usize;
+        if mapped.pData.is_null() || row_pitch < row_bytes {
+            unsafe { ctx.Unmap(staging, 0) };
+            drop(ctx);
+            drop(ephemeral_staging);
+            return Err(CaptureError::Dxgi {
+                api: "WGC::ID3D11DeviceContext::Map(invalid ptr/pitch)",
+                hresult: -1,
+            });
+        }
         let src_len = row_pitch * h;
         let src = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, src_len) };
 

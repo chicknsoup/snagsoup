@@ -21,6 +21,7 @@ use snagsoup_ui_huds::{
     extract_hwnd, format_mm_ss, hide_window_hwnd, position_window_physical,
     set_window_exclude_from_capture,
 };
+use snagsoup_win_platform::dpi::{PhysicalPoint, PhysicalRect, enumerate_monitors};
 
 use crate::capture_shell::overlay::VideoRecordRequest;
 use crate::editor_shell::shell::{capture_storage_dir, library_db_path};
@@ -91,13 +92,16 @@ impl LiveRecordingHudView {
                 Ok(p) => Some(p),
                 Err(err) => {
                     self.status_error = Some(err.to_string());
-                    None
+                    cx.notify();
+                    return;
                 }
             }
         } else {
             None
         };
 
+        crate::clear_active_recording_hud();
+        snagsoup_capture::release_wgc_pools();
         if let Some(hwnd) = extract_hwnd(window) {
             let _ = hide_window_hwnd(hwnd);
         }
@@ -178,6 +182,8 @@ impl LiveRecordingHudView {
         } else {
             let _ = std::fs::remove_file(&self.output_path);
         }
+        crate::clear_active_recording_hud();
+        snagsoup_capture::release_wgc_pools();
         if let Some(hwnd) = extract_hwnd(window) {
             let _ = hide_window_hwnd(hwnd);
         }
@@ -322,6 +328,33 @@ impl Render for LiveRecordingHudView {
     }
 }
 
+/// Compute a physical `(x, y)` origin for the floating recording HUD that stays inside `mon_rect`
+/// (preferring below `selection`, then above `selection`, then clamped inside `mon_rect`).
+fn compute_hud_physical_origin(
+    selection: PhysicalRect,
+    mon_rect: PhysicalRect,
+    hud_w_phys: i32,
+    hud_h_phys: i32,
+) -> (i32, i32) {
+    let margin = 12;
+    let min_x = mon_rect.left + margin;
+    let max_x = (mon_rect.right - hud_w_phys - margin).max(min_x);
+    let phys_x = selection.left.clamp(min_x, max_x);
+
+    let min_y = mon_rect.top + margin;
+    let max_y = (mon_rect.bottom - hud_h_phys - margin).max(min_y);
+    let below_y = selection.bottom + margin;
+    let above_y = selection.top - hud_h_phys - margin;
+    let phys_y = if below_y <= max_y {
+        below_y.max(min_y)
+    } else if above_y >= min_y {
+        above_y.min(max_y)
+    } else {
+        max_y
+    };
+    (phys_x, phys_y)
+}
+
 /// Start live screen recording for `request`, saving to `%LOCALAPPDATA%\SnagSoup\Captures\VID-<ts>.mp4`,
 /// and open the topmost capture-excluded Floating Mini Recording HUD.
 pub fn open_live_recording_hud(
@@ -338,17 +371,52 @@ pub fn open_live_recording_hud(
 
     let hud_w = 390.0f32;
     let hud_h = 56.0f32;
-    let phys_x = request.global_rect.left;
-    let phys_y = (request.global_rect.bottom + 12).max(12);
+
+    let target_mon = enumerate_monitors().ok().and_then(|topo| {
+        if let Some(hm) = request.hmonitor {
+            if let Some(m) = topo.monitors.iter().find(|m| m.hmonitor == hm) {
+                return Some(m.clone());
+            }
+        }
+        let center = PhysicalPoint {
+            x: request.global_rect.left + request.global_rect.width() / 2,
+            y: request.global_rect.top + request.global_rect.height() / 2,
+        };
+        topo.monitor_at_physical(center)
+            .or_else(|| topo.primary_monitor())
+            .cloned()
+    });
+
+    let mon_scale = target_mon
+        .as_ref()
+        .map(|m| m.scale_factor.max(0.5))
+        .unwrap_or(1.0);
+    let hud_w_phys = (hud_w * mon_scale).round() as i32;
+    let hud_h_phys = (hud_h * mon_scale).round() as i32;
+
+    let (phys_x, phys_y) = if let Some(ref mon) = target_mon {
+        compute_hud_physical_origin(request.global_rect, mon.physical_rect, hud_w_phys, hud_h_phys)
+    } else {
+        (request.global_rect.left, (request.global_rect.bottom + 12).max(12))
+    };
+
+    let gpui_displays = cx.displays();
+    let matched_display_id = target_mon.as_ref().and_then(|mon| {
+        gpui_displays
+            .iter()
+            .find(|d| u64::from(d.id()) == (mon.hmonitor as usize as u64))
+            .map(|d| d.id())
+    });
 
     let bounds = Bounds::new(
-        gpui::point(px(phys_x as f32), px(phys_y as f32)),
+        gpui::point(px(phys_x as f32 / mon_scale), px(phys_y as f32 / mon_scale)),
         size(px(hud_w), px(hud_h)),
     );
 
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id: matched_display_id,
             titlebar: None,
             kind: WindowKind::PopUp,
             focus: true,
@@ -395,4 +463,22 @@ pub fn open_live_recording_hud(
         },
     )
     .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hud_origin_clamps_inside_virtual_and_bottom_edge_monitors() {
+        // Virtual monitor positioned to the right of primary (1920..4480, 0..1440)
+        let vmon = PhysicalRect::new(1920, 0, 4480, 1440);
+        // Selection near bottom-right of virtual monitor
+        let sel = PhysicalRect::new(4200, 1200, 4460, 1430);
+        let (x, y) = compute_hud_physical_origin(sel, vmon, 488, 70);
+        assert!(x >= vmon.left + 12 && x + 488 <= vmon.right - 12);
+        assert!(y >= vmon.top + 12 && y + 70 <= vmon.bottom - 12);
+        // Should flip above the selection since below would overflow
+        assert_eq!(y, sel.top - 70 - 12);
+    }
 }

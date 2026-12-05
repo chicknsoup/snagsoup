@@ -218,10 +218,12 @@ pub(crate) fn open_rgb32_reader(
 /// Stateful sequential MP4 frame decoder keeping a single `IMFSourceReader` open across frames
 /// for smooth real-time playback inside the Editor Video Player.
 pub struct Mp4StreamDecoder {
-    _mf: MfGuard,
+    // `reader` MUST be declared before `_mf` so `IMFSourceReader` is released strictly
+    // BEFORE `MfGuard::drop` calls `CoUninitialize()`.
     reader: IMFSourceReader,
     meta: VideoMetadata,
     layout: Rgb32Layout,
+    _mf: MfGuard,
 }
 
 impl Mp4StreamDecoder {

@@ -11,8 +11,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, IAudioCaptureClient,
-    IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture, eConsole,
-    eRender,
+    IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    eCapture, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{
@@ -394,6 +394,113 @@ impl Drop for WasapiCaptureStream {
     }
 }
 
+const WAVE_FORMAT_PCM_TAG: u16 = 0x0001;
+const WAVE_FORMAT_IEEE_FLOAT_TAG: u16 = 0x0003;
+const WAVE_FORMAT_EXTENSIBLE_TAG: u16 = 0xFFFE;
+
+/// `KSDATAFORMAT_SUBTYPE_PCM` (`{00000001-0000-0010-8000-00AA00389B71}`).
+const SUBTYPE_PCM: GUID = GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
+/// `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT` (`{00000003-0000-0010-8000-00AA00389B71}`).
+const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WasapiSampleFormat {
+    Float32,
+    Pcm16,
+    Pcm24,
+    Pcm32,
+}
+
+impl WasapiSampleFormat {
+    const fn bytes_per_sample(self) -> usize {
+        match self {
+            Self::Float32 | Self::Pcm32 => 4,
+            Self::Pcm24 => 3,
+            Self::Pcm16 => 2,
+        }
+    }
+
+    #[inline]
+    fn decode_sample(self, bytes: &[u8]) -> f32 {
+        match self {
+            Self::Float32 => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            Self::Pcm16 => {
+                let v = i16::from_le_bytes([bytes[0], bytes[1]]);
+                (v as f32) / 32768.0
+            }
+            Self::Pcm24 => {
+                let raw = ((bytes[2] as i8 as i32) << 16)
+                    | ((bytes[1] as i32) << 8)
+                    | (bytes[0] as i32);
+                (raw as f32) / 8_388_608.0
+            }
+            Self::Pcm32 => {
+                let v = i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                (v as f32) / 2_147_483_648.0
+            }
+        }
+    }
+}
+
+unsafe fn parse_wasapi_sample_format(fmt_ptr: *const WAVEFORMATEX) -> Result<WasapiSampleFormat, MediaError> {
+    let fmt = unsafe { std::ptr::read_unaligned(fmt_ptr) };
+    let tag = fmt.wFormatTag;
+    let bits = fmt.wBitsPerSample;
+
+    let is_float = if tag == WAVE_FORMAT_IEEE_FLOAT_TAG {
+        true
+    } else if tag == WAVE_FORMAT_PCM_TAG {
+        false
+    } else if tag == WAVE_FORMAT_EXTENSIBLE_TAG && fmt.cbSize >= 22 {
+        let ext = unsafe { std::ptr::read_unaligned(fmt_ptr as *const WAVEFORMATEXTENSIBLE) };
+        let sub = ext.SubFormat;
+        if sub == SUBTYPE_IEEE_FLOAT {
+            true
+        } else if sub == SUBTYPE_PCM {
+            false
+        } else {
+            return Err(MediaError::InvalidConfig(format!(
+                "unsupported WASAPI extensible subformat: {sub:?} ({bits}-bit)"
+            )));
+        }
+    } else {
+        return Err(MediaError::InvalidConfig(format!(
+            "unsupported WASAPI format tag 0x{tag:04X} ({bits}-bit)"
+        )));
+    };
+
+    match (is_float, bits) {
+        (true, 32) => Ok(WasapiSampleFormat::Float32),
+        (false, 16) => Ok(WasapiSampleFormat::Pcm16),
+        (false, 24) => Ok(WasapiSampleFormat::Pcm24),
+        (false, 32) => Ok(WasapiSampleFormat::Pcm32),
+        _ => Err(MediaError::InvalidConfig(format!(
+            "unsupported WASAPI sample format (float={is_float}, bits={bits})"
+        ))),
+    }
+}
+
+fn decode_wasapi_bytes_to_slices(
+    raw: &[u8],
+    format: WasapiSampleFormat,
+    s1: &mut [f32],
+    s2: &mut [f32],
+) {
+    let bps = format.bytes_per_sample();
+    let available = raw.len() / bps;
+    let n1 = s1.len().min(available);
+    for (i, dst) in s1[..n1].iter_mut().enumerate() {
+        let off = i * bps;
+        *dst = format.decode_sample(&raw[off..off + bps]);
+    }
+    let rem = available.saturating_sub(n1);
+    let n2 = s2.len().min(rem);
+    for (i, dst) in s2[..n2].iter_mut().enumerate() {
+        let off = (n1 + i) * bps;
+        *dst = format.decode_sample(&raw[off..off + bps]);
+    }
+}
+
 fn wasapi_capture_thread(
     loopback: bool,
     mut tx: Producer<f32>,
@@ -401,127 +508,134 @@ fn wasapi_capture_thread(
     info_tx: std::sync::mpsc::SyncSender<Result<(u32, u16), MediaError>>,
 ) {
     let co_init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let init = (|| -> Result<(IAudioClient, IAudioCaptureClient, u32, u16), MediaError> {
-        let enumerator: IMMDeviceEnumerator =
-            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(|e| {
+    {
+        let init = (|| -> Result<(IAudioClient, IAudioCaptureClient, u32, u16, WasapiSampleFormat), MediaError> {
+            let enumerator: IMMDeviceEnumerator =
+                unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(|e| {
+                    MediaError::Wasapi {
+                        api: "MMDeviceEnumerator",
+                        hresult: e.code().0,
+                    }
+                })?;
+            let flow = if loopback { eRender } else { eCapture };
+            let device = unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) }.map_err(|e| {
                 MediaError::Wasapi {
-                    api: "MMDeviceEnumerator",
+                    api: "GetDefaultAudioEndpoint",
                     hresult: e.code().0,
                 }
             })?;
-        let flow = if loopback { eRender } else { eCapture };
-        let device = unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) }.map_err(|e| {
-            MediaError::Wasapi {
-                api: "GetDefaultAudioEndpoint",
-                hresult: e.code().0,
-            }
-        })?;
-        let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(|e| {
-            MediaError::Wasapi {
-                api: "IMMDevice::Activate(IAudioClient)",
-                hresult: e.code().0,
-            }
-        })?;
-        let fmt_ptr: *mut WAVEFORMATEX = unsafe { client.GetMixFormat() }.map_err(|e| {
-            MediaError::Wasapi {
-                api: "IAudioClient::GetMixFormat",
-                hresult: e.code().0,
-            }
-        })?;
-        let rate = unsafe { (*fmt_ptr).nSamplesPerSec };
-        let channels = unsafe { (*fmt_ptr).nChannels };
-        let flags = if loopback {
-            AUDCLNT_STREAMFLAGS_LOOPBACK
-        } else {
-            0
-        };
-        let init_res = unsafe {
-            client.Initialize(
-                AUDCLNT_SHAREMODE_SHARED,
-                flags,
-                1_000_000, // 100ms buffer
-                0,
-                fmt_ptr,
-                None,
-            )
-        };
-        unsafe { CoTaskMemFree(Some(fmt_ptr as *const _)) };
-        init_res.map_err(|e| MediaError::Wasapi {
-            api: "IAudioClient::Initialize",
-            hresult: e.code().0,
-        })?;
-
-        let capture: IAudioCaptureClient = unsafe { client.GetService() }.map_err(|e| {
-            MediaError::Wasapi {
-                api: "IAudioClient::GetService(IAudioCaptureClient)",
-                hresult: e.code().0,
-            }
-        })?;
-        unsafe { client.Start() }.map_err(|e| MediaError::Wasapi {
-            api: "IAudioClient::Start",
-            hresult: e.code().0,
-        })?;
-        Ok((client, capture, rate, channels))
-    })();
-
-    let (client, capture, rate, channels) = match init {
-        Ok(v) => {
-            let _ = info_tx.send(Ok((v.2, v.3)));
-            v
-        }
-        Err(e) => {
-            let _ = info_tx.send(Err(e));
-            if co_init.is_ok() {
-                unsafe { CoUninitialize() };
-            }
-            return;
-        }
-    };
-
-    let ch = channels as usize;
-    let _ = rate;
-    while !stop.load(Ordering::Relaxed) {
-        let Ok(mut packet_len) = (unsafe { capture.GetNextPacketSize() }) else {
-            break;
-        };
-        if packet_len == 0 {
-            thread::sleep(Duration::from_millis(5));
-            continue;
-        }
-        while packet_len > 0 && !stop.load(Ordering::Relaxed) {
-            let mut data_ptr: *mut u8 = std::ptr::null_mut();
-            let mut num_frames = 0u32;
-            let mut flags = 0u32;
-            if unsafe {
-                capture
-                    .GetBuffer(&mut data_ptr, &mut num_frames, &mut flags, None, None)
-                    .is_err()
-            } {
-                break;
-            }
-            let sample_count = (num_frames as usize) * ch;
-            let is_silent = (flags & 0x2) != 0 || data_ptr.is_null(); // AUDCLNT_BUFFERFLAGS_SILENT
-            if let Ok(mut chunk) = tx.write_chunk(sample_count.min(tx.slots())) {
-                let (s1, s2) = chunk.as_mut_slices();
-                if is_silent {
-                    s1.fill(0.0);
-                    s2.fill(0.0);
-                } else {
-                    let src = unsafe { std::slice::from_raw_parts(data_ptr as *const f32, sample_count) };
-                    let n1 = s1.len().min(src.len());
-                    s1[..n1].copy_from_slice(&src[..n1]);
-                    let rem = src.len().saturating_sub(n1);
-                    let n2 = s2.len().min(rem);
-                    s2[..n2].copy_from_slice(&src[n1..n1 + n2]);
+            let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(|e| {
+                MediaError::Wasapi {
+                    api: "IMMDevice::Activate(IAudioClient)",
+                    hresult: e.code().0,
                 }
-                chunk.commit_all();
+            })?;
+            let fmt_ptr: *mut WAVEFORMATEX = unsafe { client.GetMixFormat() }.map_err(|e| {
+                MediaError::Wasapi {
+                    api: "IAudioClient::GetMixFormat",
+                    hresult: e.code().0,
+                }
+            })?;
+            let rate = unsafe { (*fmt_ptr).nSamplesPerSec };
+            let channels = unsafe { (*fmt_ptr).nChannels };
+            let sample_fmt = unsafe { parse_wasapi_sample_format(fmt_ptr) };
+            let flags = if loopback {
+                AUDCLNT_STREAMFLAGS_LOOPBACK
+            } else {
+                0
+            };
+            let init_res = if channels == 0 {
+                Err(windows::core::Error::from_hresult(windows::core::HRESULT(-2147024809))) // E_INVALIDARG
+            } else {
+                unsafe {
+                    client.Initialize(
+                        AUDCLNT_SHAREMODE_SHARED,
+                        flags,
+                        1_000_000, // 100ms buffer
+                        0,
+                        fmt_ptr,
+                        None,
+                    )
+                }
+            };
+            unsafe { CoTaskMemFree(Some(fmt_ptr as *const _)) };
+            let sample_fmt = sample_fmt?;
+            init_res.map_err(|e| MediaError::Wasapi {
+                api: "IAudioClient::Initialize",
+                hresult: e.code().0,
+            })?;
+
+            let capture: IAudioCaptureClient = unsafe { client.GetService() }.map_err(|e| {
+                MediaError::Wasapi {
+                    api: "IAudioClient::GetService(IAudioCaptureClient)",
+                    hresult: e.code().0,
+                }
+            })?;
+            unsafe { client.Start() }.map_err(|e| MediaError::Wasapi {
+                api: "IAudioClient::Start",
+                hresult: e.code().0,
+            })?;
+            Ok((client, capture, rate, channels, sample_fmt))
+        })();
+
+        if let Ok((client, capture, _rate, channels, sample_fmt)) = match init {
+            Ok(v) => {
+                let _ = info_tx.send(Ok((v.2, v.3)));
+                Ok(v)
             }
-            let _ = unsafe { capture.ReleaseBuffer(num_frames) };
-            packet_len = unsafe { capture.GetNextPacketSize() }.unwrap_or(0);
+            Err(e) => {
+                let _ = info_tx.send(Err(e));
+                Err(())
+            }
+        } {
+            let ch = channels as usize;
+            let bps = sample_fmt.bytes_per_sample();
+            while !stop.load(Ordering::Relaxed) {
+                let Ok(mut packet_len) = (unsafe { capture.GetNextPacketSize() }) else {
+                    break;
+                };
+                if packet_len == 0 {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                while packet_len > 0 && !stop.load(Ordering::Relaxed) {
+                    let mut data_ptr: *mut u8 = std::ptr::null_mut();
+                    let mut num_frames = 0u32;
+                    let mut flags = 0u32;
+                    if unsafe {
+                        capture
+                            .GetBuffer(&mut data_ptr, &mut num_frames, &mut flags, None, None)
+                            .is_err()
+                    } {
+                        break;
+                    }
+                    let sample_count = (num_frames as usize).saturating_mul(ch);
+                    let is_silent = (flags & 0x2) != 0 || data_ptr.is_null(); // AUDCLNT_BUFFERFLAGS_SILENT
+                    let to_write = sample_count.min(tx.slots());
+                    if to_write > 0 {
+                        if let Ok(mut chunk) = tx.write_chunk(to_write) {
+                            let (s1, s2) = chunk.as_mut_slices();
+                            if is_silent {
+                                s1.fill(0.0);
+                                s2.fill(0.0);
+                            } else {
+                                let byte_len = sample_count.saturating_mul(bps);
+                                let raw = unsafe { std::slice::from_raw_parts(data_ptr, byte_len) };
+                                decode_wasapi_bytes_to_slices(raw, sample_fmt, s1, s2);
+                            }
+                            chunk.commit_all();
+                        }
+                    }
+                    let _ = unsafe { capture.ReleaseBuffer(num_frames) };
+                    packet_len = unsafe { capture.GetNextPacketSize() }.unwrap_or(0);
+                }
+            }
+
+            let _ = unsafe { client.Stop() };
+            // `capture` and `client` drop here, strictly BEFORE `CoUninitialize()`.
         }
     }
 
-    let _ = unsafe { client.Stop() };
     if co_init.is_ok() {
         unsafe { CoUninitialize() };
     }
@@ -571,5 +685,46 @@ mod tests {
         for d in &devices {
             assert!(!d.id.is_empty());
         }
+    }
+
+    #[test]
+    fn wasapi_sample_decoder_handles_float32_pcm16_pcm24_pcm32_across_ring_split() {
+        // Float32 split across s1 (2) and s2 (1)
+        let mut f32_bytes = Vec::new();
+        for v in [0.5f32, -0.25f32, 0.75f32] {
+            f32_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut s1 = [0.0f32; 2];
+        let mut s2 = [0.0f32; 1];
+        decode_wasapi_bytes_to_slices(&f32_bytes, WasapiSampleFormat::Float32, &mut s1, &mut s2);
+        assert!((s1[0] - 0.5).abs() < 1e-6);
+        assert!((s1[1] + 0.25).abs() < 1e-6);
+        assert!((s2[0] - 0.75).abs() < 1e-6);
+
+        // PCM16 (half-scale + full negative)
+        let mut p16_bytes = Vec::new();
+        for v in [16384i16, -32768i16] {
+            p16_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut out16 = [0.0f32; 2];
+        decode_wasapi_bytes_to_slices(&p16_bytes, WasapiSampleFormat::Pcm16, &mut out16, &mut []);
+        assert!((out16[0] - 0.5).abs() < 1e-4);
+        assert!((out16[1] + 1.0).abs() < 1e-4);
+
+        // PCM24 (+0.5 and -0.5)
+        let p24_bytes: [u8; 6] = [
+            0x00, 0x00, 0x40, // +4_194_304 / 8_388_608 = +0.5
+            0x00, 0x00, 0xC0, // -4_194_304 / 8_388_608 = -0.5
+        ];
+        let mut out24 = [0.0f32; 2];
+        decode_wasapi_bytes_to_slices(&p24_bytes, WasapiSampleFormat::Pcm24, &mut out24, &mut []);
+        assert!((out24[0] - 0.5).abs() < 1e-5);
+        assert!((out24[1] + 0.5).abs() < 1e-5);
+
+        // PCM32 (+0.5)
+        let p32_bytes = (1_073_741_824i32).to_le_bytes();
+        let mut out32 = [0.0f32; 1];
+        decode_wasapi_bytes_to_slices(&p32_bytes, WasapiSampleFormat::Pcm32, &mut out32, &mut []);
+        assert!((out32[0] - 0.5).abs() < 1e-5);
     }
 }

@@ -534,9 +534,14 @@ mod tests {
     use crate::player_decoder::{extract_video_frame_rgba, probe_video_metadata};
     use snagsoup_capture::non_black_pixel_ratio;
     use snagsoup_win_platform::dpi::init_per_monitor_dpi_v2;
+    use std::sync::Mutex;
+
+    // Serialize live desktop recording tests so concurrent WGC + H.264 runs don't skew timing assertions.
+    static LIVE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn live_screen_recorder_records_pauses_resumes_and_produces_non_black_mp4() {
+        let _guard = LIVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _ = init_per_monitor_dpi_v2();
         let out_mp4 = std::env::temp_dir().join("snagsoup_live_recorder_test.mp4");
         let _ = std::fs::remove_file(&out_mp4);
@@ -602,6 +607,40 @@ mod tests {
             );
         }
 
+        let _ = std::fs::remove_file(&saved_path);
+    }
+
+    #[test]
+    fn live_screen_recorder_with_mic_and_system_audio_does_not_crash() {
+        let _guard = LIVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = init_per_monitor_dpi_v2();
+        let out_mp4 = std::env::temp_dir().join("snagsoup_live_recorder_audio_test.mp4");
+        let _ = std::fs::remove_file(&out_mp4);
+
+        let cfg = LiveRecordConfig {
+            region: PhysicalRect::new(0, 0, 640, 360),
+            hmonitor: None,
+            fps: 30,
+            record_mic: true,
+            record_system_audio: true,
+            record_cursor: true,
+            output_mp4: out_mp4.clone(),
+        };
+
+        let rec = match LiveScreenRecorder::start(cfg) {
+            Ok(r) => r,
+            Err(err) if std::env::var_os("CI").is_some() => {
+                eprintln!("Skipping live screen recorder audio test on headless CI runner: {err}");
+                return;
+            }
+            Err(err) => panic!("LiveScreenRecorder::start with audio should succeed: {err:?}"),
+        };
+        thread::sleep(Duration::from_millis(600));
+        let saved_path = rec
+            .stop()
+            .expect("LiveScreenRecorder::stop with audio should finalize MP4");
+        assert_eq!(saved_path, out_mp4);
+        assert!(crate::recorder::is_valid_mp4_file(&saved_path));
         let _ = std::fs::remove_file(&saved_path);
     }
 }

@@ -171,7 +171,7 @@ pub fn create_d3d11_video_device() -> Result<(ID3D11Device, IMFDXGIDeviceManager
 /// Media Foundation H.264 + AAC MP4 writer with hardware-transform preference and
 /// automatic software H.264 fallback.
 pub struct Mp4SinkWriter {
-    writer: IMFSinkWriter,
+    writer: Option<IMFSinkWriter>,
     video_stream_index: u32,
     audio_stream_index: Option<u32>,
     width: u32,
@@ -211,7 +211,7 @@ impl Mp4SinkWriter {
             match Self::try_init_writer(config, width, height, fps, use_hw) {
                 Ok((writer, video_stream_index, audio_stream_index)) => {
                     return Ok(Self {
-                        writer,
+                        writer: Some(writer),
                         video_stream_index,
                         audio_stream_index,
                         width,
@@ -420,8 +420,11 @@ impl Mp4SinkWriter {
         timestamp_hns: i64,
         duration_hns: i64,
     ) -> Result<(), MediaError> {
+        let Some(ref writer) = self.writer else {
+            return Err(MediaError::InvalidConfig("sink writer already finalized".into()));
+        };
         let sample = create_nv12_2d_sample(self.width, self.height, nv12, timestamp_hns, duration_hns)?;
-        unsafe { self.writer.WriteSample(self.video_stream_index, &sample) }.map_err(|e| {
+        unsafe { writer.WriteSample(self.video_stream_index, &sample) }.map_err(|e| {
             MediaError::MediaFoundation {
                 api: "WriteSample(video)",
                 hresult: e.code().0,
@@ -439,6 +442,9 @@ impl Mp4SinkWriter {
         let Some(stream_idx) = self.audio_stream_index else {
             return Ok(());
         };
+        let Some(ref writer) = self.writer else {
+            return Err(MediaError::InvalidConfig("sink writer already finalized".into()));
+        };
         let mut pcm_bytes = Vec::with_capacity(samples_f32.len() * 2);
         for &s in samples_f32 {
             let clamped = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
@@ -447,7 +453,7 @@ impl Mp4SinkWriter {
         let frames = (samples_f32.len() / 2) as i64;
         let duration_hns = (frames * HNS_PER_SECOND) / (sample_rate.max(1) as i64);
         let sample = create_mf_sample(&pcm_bytes, timestamp_hns, duration_hns)?;
-        unsafe { self.writer.WriteSample(stream_idx, &sample) }.map_err(|e| {
+        unsafe { writer.WriteSample(stream_idx, &sample) }.map_err(|e| {
             MediaError::MediaFoundation {
                 api: "WriteSample(audio)",
                 hresult: e.code().0,
@@ -458,17 +464,26 @@ impl Mp4SinkWriter {
     /// Finalize the MP4 container (`moov` atom).
     pub fn finalize(mut self) -> Result<(), MediaError> {
         self.finalized = true;
-        unsafe { self.writer.Finalize() }.map_err(|e| MediaError::MediaFoundation {
-            api: "Finalize",
-            hresult: e.code().0,
-        })
+        let res = if let Some(writer) = self.writer.take() {
+            unsafe { writer.Finalize() }.map_err(|e| MediaError::MediaFoundation {
+                api: "Finalize",
+                hresult: e.code().0,
+            })
+        } else {
+            Ok(())
+        };
+        // `writer` has already been released here, before `Drop::drop` calls `CoUninitialize()`.
+        res
     }
 }
 
 impl Drop for Mp4SinkWriter {
     fn drop(&mut self) {
-        if !self.finalized {
-            let _ = unsafe { self.writer.Finalize() };
+        if let Some(writer) = self.writer.take() {
+            if !self.finalized {
+                let _ = unsafe { writer.Finalize() };
+            }
+            drop(writer);
         }
         if self.com_initialized {
             unsafe { CoUninitialize() };

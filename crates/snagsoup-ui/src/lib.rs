@@ -26,10 +26,10 @@ use gpui::{
 };
 
 /// 4-component build version string (`x.x.x.x`).
-pub const APP_VERSION_FULL: &str = "1.4.2.8";
+pub const APP_VERSION_FULL: &str = "1.4.2.9";
 
 /// Canonical application window title (`SnagSoup vx.x.x.x`).
-pub const APP_TITLE: &str = "SnagSoup v1.4.2.8";
+pub const APP_TITLE: &str = "SnagSoup v1.4.2.9";
 
 /// Standard native Windows 11 titlebar configuration displaying `[Emerald S Icon] SnagSoup v1.0.0.0`.
 pub fn default_titlebar_options() -> TitlebarOptions {
@@ -1063,8 +1063,14 @@ pub fn open_editor_with_video(mp4_path: PathBuf, cx: &mut App) {
 
 /// Launch the Floating Mini Recording HUD and start live screen recording for `req`.
 pub fn start_live_video_recording_flow(req: VideoRecordRequest, cx: &mut App) {
+    snagsoup_capture::release_wgc_pools();
     let hud_handle = open_live_recording_hud(req, cx);
     ACTIVE_RECORDING_HUD.with(|cell| *cell.borrow_mut() = hud_handle);
+}
+
+/// Clear the tracked Floating Mini Recording HUD handle once recording stops or is cancelled.
+pub(crate) fn clear_active_recording_hud() {
+    ACTIVE_RECORDING_HUD.with(|cell| *cell.borrow_mut() = None);
 }
 
 /// Execute a capture preset: fullscreen immediate capture or interactive `SelectionOverlayView`,
@@ -1348,10 +1354,10 @@ mod tests {
 
     #[test]
     fn app_title_and_titlebar_options_format() {
-        assert_eq!(APP_VERSION_FULL, "1.4.2.8");
-        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.8");
+        assert_eq!(APP_VERSION_FULL, "1.4.2.9");
+        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.9");
         let tb = default_titlebar_options();
         assert!(!tb.appears_transparent);
-        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.8"));
+        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.9"));
     }
 }
