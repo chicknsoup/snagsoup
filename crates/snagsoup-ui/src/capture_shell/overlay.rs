@@ -16,9 +16,9 @@ use std::time::Duration;
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, Context, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ObjectFit, ParentElement, Render, RenderImage, StatefulInteractiveElement, Styled, StyledImage,
-    Window, WindowBounds, WindowKind, WindowOptions, div, img, prelude::FluentBuilder, px, rgb,
-    rgba, size,
+    ObjectFit, ParentElement, Render, RenderImage, ScrollDelta, ScrollEvent,
+    StatefulInteractiveElement, Styled, StyledImage, Window, WindowBounds, WindowKind,
+    WindowOptions, div, img, prelude::FluentBuilder, px, rgb, rgba, size,
 };
 use snagsoup_canvas::TiledBitmap;
 use snagsoup_capture::{FrozenScreen, ScreenFreezer};
@@ -26,15 +26,16 @@ use snagsoup_model::{CaptureObject, ColorRgba, PointF, RectF};
 use snagsoup_stitch::{
     AutoScrollConfig, AutoScrollController, RgbaFrame, stitch_scrolling_sequence,
 };
-use snagsoup_ui_huds::{
-    ResizeHandle, extract_hwnd, hide_window_hwnd, position_window_physical,
-};
+use snagsoup_ui_huds::{ResizeHandle, extract_hwnd, hide_window_hwnd, position_window_physical};
 use snagsoup_win_platform::dpi::{PhysicalPoint, PhysicalRect};
 use snagsoup_win_platform::object_finder::{
     WindowHierarchyEntry, WindowInfo, enumerate_window_hierarchy_fast, find_snagit_target_at,
     find_topmost_window_at,
 };
 
+use crate::capture_shell::quick_edit::{
+    QUICK_EDIT_COLORS, QUICK_EDIT_STROKE_PRESETS, QuickEditState, QuickEditTool,
+};
 use crate::icons::SnagIcon;
 use crate::theme::SnagTheme;
 use crate::{bgra_vec_to_render_image, rgba_to_bgra_render_image};
@@ -93,6 +94,17 @@ impl GuidelinePreset {
         let y = if sy < 0.0 { anchor.y - h } else { anchor.y };
         RectF::new(x, y, w, h)
     }
+}
+
+/// How the user finalized an image capture from the Selection Overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickCaptureOutcome {
+    /// Open in the full SnagSoup Editor (`Enter` / Camera button).
+    OpenInEditor,
+    /// Copy flattened image to Clipboard, persist to Library, and close overlay (`Ctrl+C`).
+    QuickCopy,
+    /// Prompt native Save As dialog for flattened image, persist to Library, and close overlay (`Ctrl+S`).
+    QuickSaveAs,
 }
 
 /// Lifecycle phase of the interactive Selection Overlay.
@@ -701,15 +713,9 @@ pub fn open_selection_overlay_window(
     include_cursor: bool,
     on_captured: impl Fn(TiledBitmap, Option<CaptureObject>, &mut App) + 'static,
 ) {
-    open_selection_overlay_window_with_video(
-        cx,
-        include_cursor,
-        false,
-        on_captured,
-        |req, cx| {
-            crate::start_live_video_recording_flow(req, cx);
-        },
-    );
+    open_selection_overlay_window_with_video(cx, include_cursor, false, on_captured, |req, cx| {
+        crate::start_live_video_recording_flow(req, cx);
+    });
 }
 
 /// Full-featured entry point allowing callers to open in Video mode and supply both Image and
@@ -737,6 +743,34 @@ pub fn open_selection_overlay_window_full(
     include_cursor: bool,
     start_in_video_mode: bool,
     on_captured: impl Fn(TiledBitmap, Option<CaptureObject>, &mut App) + 'static,
+    on_record_video: impl Fn(VideoRecordRequest, &mut App) + 'static,
+    on_cancel: impl Fn(&mut App) + 'static,
+) {
+    open_selection_overlay_window_with_quick_actions(
+        cx,
+        include_cursor,
+        start_in_video_mode,
+        move |bmp, cursor_obj, _extra_objs, _outcome, cx| {
+            on_captured(bmp, cursor_obj, cx);
+        },
+        on_record_video,
+        on_cancel,
+    );
+}
+
+/// Full-featured entry point delivering `(TiledBitmap, Option<CaptureObject>, Vec<CaptureObject>, QuickCaptureOutcome)`
+/// so callers can support Lightshot-style Quick Copy / Save As + Library persistence alongside Editor handoff.
+pub fn open_selection_overlay_window_with_quick_actions(
+    cx: &mut App,
+    include_cursor: bool,
+    start_in_video_mode: bool,
+    on_captured: impl Fn(
+        TiledBitmap,
+        Option<CaptureObject>,
+        Vec<CaptureObject>,
+        QuickCaptureOutcome,
+        &mut App,
+    ) + 'static,
     on_record_video: impl Fn(VideoRecordRequest, &mut App) + 'static,
     on_cancel: impl Fn(&mut App) + 'static,
 ) {
@@ -821,7 +855,9 @@ pub fn open_overlay_windows_for_screens_with_cancel(
         false,
         include_cursor,
         start_in_video_mode,
-        on_captured,
+        move |bmp, cursor_obj, _extra_objs, _outcome, cx| {
+            on_captured(bmp, cursor_obj, cx);
+        },
         on_record_video,
         on_cancel,
     );
@@ -834,7 +870,13 @@ fn open_overlay_windows_internal(
     frames_are_bgra: bool,
     include_cursor: bool,
     start_in_video_mode: bool,
-    on_captured: impl Fn(TiledBitmap, Option<CaptureObject>, &mut App) + 'static,
+    on_captured: impl Fn(
+        TiledBitmap,
+        Option<CaptureObject>,
+        Vec<CaptureObject>,
+        QuickCaptureOutcome,
+        &mut App,
+    ) + 'static,
     on_record_video: impl Fn(VideoRecordRequest, &mut App) + 'static,
     on_cancel: impl Fn(&mut App) + 'static,
 ) {
@@ -974,13 +1016,7 @@ fn open_overlay_windows_internal(
                 if let Some(hwnd) = extract_hwnd(window) {
                     hwnds_for_view.borrow_mut().push(hwnd);
                     position_window_physical(
-                        hwnd,
-                        mon_left,
-                        mon_top,
-                        sw as i32,
-                        sh as i32,
-                        true,
-                        has_cursor,
+                        hwnd, mon_left, mon_top, sw as i32, sh as i32, true, has_cursor,
                     );
                 }
 
@@ -1010,12 +1046,12 @@ fn open_overlay_windows_internal(
                     if let Some((_, _, _, _, ref cur_img)) = frozen_cursor_overlay {
                         images_for_close.borrow_mut().push(Arc::clone(cur_img));
                     }
-                    let mut view = SelectionOverlayView::new_from_render_image(
+                    let mut view = SelectionOverlayView::new_from_render_image_with_quick(
                         sw,
                         sh,
                         render_image_opt,
                         wins_clone,
-                        move |rect, _window, cx| {
+                        move |rect, outcome, quick_objects, _window, cx| {
                             let (bmp, cursor_obj) = if let Some(ref r_img) = render_for_crop {
                                 crop_from_bgra_render_image(
                                     r_img,
@@ -1036,7 +1072,7 @@ fn open_overlay_windows_internal(
                                     None,
                                 )
                             };
-                            on_cap_img(bmp, cursor_obj, cx);
+                            on_cap_img(bmp, cursor_obj, quick_objects, outcome, cx);
                         },
                     );
                     view.frozen_cursor_overlay = frozen_cursor_overlay;
@@ -1070,7 +1106,13 @@ fn open_overlay_windows_internal(
                     view.on_scrolling_capture = Some(Rc::new(move |global_rect, cx| {
                         std::thread::sleep(Duration::from_millis(35));
                         if let Some(stitched) = capture_scrolling_region(global_rect) {
-                            on_cap_scroll(stitched, None, cx);
+                            on_cap_scroll(
+                                stitched,
+                                None,
+                                Vec::new(),
+                                QuickCaptureOutcome::OpenInEditor,
+                                cx,
+                            );
                         }
                     }));
                     view
@@ -1131,14 +1173,18 @@ fn build_frozen_cursor_overlay(
     ))
 }
 
-/// GPUI view rendering the interactive screen selection overlay + Snagit Floating All-in-One Dialog.
+/// GPUI view rendering the interactive screen selection overlay + Snagit Floating All-in-One Dialog
+/// + Lightshot-style Quick Editing Tools.
 pub struct SelectionOverlayView {
     pub state: SelectionOverlayState,
+    pub quick_edit: QuickEditState,
     pub frozen: Option<FrozenScreen>,
     pub windows: Vec<WindowInfo>,
     pub hierarchy: Vec<WindowHierarchyEntry>,
     frozen_render_image: Option<Arc<RenderImage>>,
     frozen_cursor_overlay: Option<(i32, i32, u32, u32, Arc<RenderImage>)>,
+    quick_base_crop: Option<(RectF, TiledBitmap)>,
+    quick_preview_image: Option<Arc<RenderImage>>,
     hmonitor: Option<isize>,
     monitor_idx: usize,
     active_monitor_cell: Option<Rc<std::cell::Cell<usize>>>,
@@ -1146,7 +1192,9 @@ pub struct SelectionOverlayView {
     all_overlay_handles: Option<Rc<RefCell<Vec<AnyWindowHandle>>>>,
     all_overlay_hwnds: Option<Rc<RefCell<Vec<isize>>>>,
     all_overlay_images: Option<Rc<RefCell<Vec<Arc<RenderImage>>>>>,
-    on_complete: Option<Rc<dyn Fn(RectF, &mut Window, &mut App) + 'static>>,
+    on_complete: Option<
+        Rc<dyn Fn(RectF, QuickCaptureOutcome, Vec<CaptureObject>, &mut Window, &mut App) + 'static>,
+    >,
     on_record_video: Option<Rc<dyn Fn(VideoRecordRequest, &mut App) + 'static>>,
     on_scrolling_capture: Option<Rc<dyn Fn(PhysicalRect, &mut App) + 'static>>,
     on_cancel: Option<Rc<dyn Fn(&mut App) + 'static>>,
@@ -1155,7 +1203,13 @@ pub struct SelectionOverlayView {
 
 impl SelectionOverlayView {
     pub fn new(screen_width: u32, screen_height: u32, frozen: Option<FrozenScreen>) -> Self {
-        Self::new_interactive(screen_width, screen_height, frozen, Vec::new(), |_, _, _| {})
+        Self::new_interactive(
+            screen_width,
+            screen_height,
+            frozen,
+            Vec::new(),
+            |_, _, _| {},
+        )
     }
 
     pub fn new_interactive(
@@ -1170,11 +1224,14 @@ impl SelectionOverlayView {
             .and_then(|f| rgba_to_bgra_render_image(f.frame.width, f.frame.height, &f.frame.rgba));
         Self {
             state: SelectionOverlayState::new(screen_width, screen_height),
+            quick_edit: QuickEditState::default(),
             frozen,
             windows,
             hierarchy: Vec::new(),
             frozen_render_image,
             frozen_cursor_overlay: None,
+            quick_base_crop: None,
+            quick_preview_image: None,
             hmonitor: None,
             monitor_idx: 0,
             active_monitor_cell: None,
@@ -1182,7 +1239,9 @@ impl SelectionOverlayView {
             all_overlay_handles: None,
             all_overlay_hwnds: None,
             all_overlay_images: None,
-            on_complete: Some(Rc::new(on_complete)),
+            on_complete: Some(Rc::new(move |rect, _outcome, _objs, win, cx| {
+                on_complete(rect, win, cx);
+            })),
             on_record_video: None,
             on_scrolling_capture: None,
             on_cancel: None,
@@ -1197,13 +1256,35 @@ impl SelectionOverlayView {
         windows: Vec<WindowInfo>,
         on_complete: impl Fn(RectF, &mut Window, &mut App) + 'static,
     ) -> Self {
+        Self::new_from_render_image_with_quick(
+            screen_width,
+            screen_height,
+            frozen_render_image,
+            windows,
+            move |rect, _outcome, _objs, win, cx| {
+                on_complete(rect, win, cx);
+            },
+        )
+    }
+
+    pub fn new_from_render_image_with_quick(
+        screen_width: u32,
+        screen_height: u32,
+        frozen_render_image: Option<Arc<RenderImage>>,
+        windows: Vec<WindowInfo>,
+        on_complete: impl Fn(RectF, QuickCaptureOutcome, Vec<CaptureObject>, &mut Window, &mut App)
+        + 'static,
+    ) -> Self {
         Self {
             state: SelectionOverlayState::new(screen_width, screen_height),
+            quick_edit: QuickEditState::default(),
             frozen: None,
             windows,
             hierarchy: Vec::new(),
             frozen_render_image,
             frozen_cursor_overlay: None,
+            quick_base_crop: None,
+            quick_preview_image: None,
             hmonitor: None,
             monitor_idx: 0,
             active_monitor_cell: None,
@@ -1264,7 +1345,71 @@ impl SelectionOverlayView {
         window.remove_window();
     }
 
+    fn drop_quick_preview(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(old) = self.quick_preview_image.take() {
+            cx.drop_image(old, Some(window));
+        }
+    }
+
+    fn ensure_quick_base_crop(&mut self, rect: RectF) -> Option<&TiledBitmap> {
+        let same_rect = self.quick_base_crop.as_ref().is_some_and(|(r, _)| {
+            (r.x - rect.x).abs() < 0.5
+                && (r.y - rect.y).abs() < 0.5
+                && (r.width - rect.width).abs() < 0.5
+                && (r.height - rect.height).abs() < 0.5
+        });
+        if !same_rect {
+            let bmp = if let Some(ref r_img) = self.frozen_render_image {
+                let bounds = PhysicalRect::new(
+                    self.state.monitor_left,
+                    self.state.monitor_top,
+                    self.state.monitor_left + self.state.screen_width as i32,
+                    self.state.monitor_top + self.state.screen_height as i32,
+                );
+                crop_from_bgra_render_image(
+                    r_img,
+                    self.state.screen_width,
+                    self.state.screen_height,
+                    bounds,
+                    None,
+                    rect,
+                    false,
+                )
+                .0
+            } else if let Some(ref frozen) = self.frozen {
+                crop_frozen_screen(frozen, rect, false).0
+            } else {
+                TiledBitmap::new_filled(
+                    rect.width.round().max(1.0) as u32,
+                    rect.height.round().max(1.0) as u32,
+                    ColorRgba::WHITE,
+                )
+            };
+            self.quick_base_crop = Some((rect, bmp));
+        }
+        self.quick_base_crop.as_ref().map(|(_, b)| b)
+    }
+
+    fn rebuild_quick_preview(&mut self, window: &mut Window, cx: &mut App) {
+        self.drop_quick_preview(window, cx);
+        if !self.quick_edit.has_visuals() {
+            return;
+        }
+        let Some(rect) = self.state.confirmed.or(self.state.selection) else {
+            return;
+        };
+        let _ = self.ensure_quick_base_crop(rect);
+        let Some((_, ref base_bmp)) = self.quick_base_crop else {
+            return;
+        };
+        if let Some((w, h, rgba)) = self.quick_edit.render_preview_rgba(base_bmp) {
+            self.quick_preview_image = rgba_to_bgra_render_image(w, h, &rgba);
+        }
+    }
+
     fn release_overlay_images(&mut self, window: &mut Window, cx: &mut App) {
+        self.drop_quick_preview(window, cx);
+        self.quick_base_crop = None;
         if let Some(img) = self.frozen_render_image.take() {
             cx.drop_image(img, Some(window));
         }
@@ -1278,6 +1423,7 @@ impl SelectionOverlayView {
 
     fn cancel_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.phase = OverlayPhase::Selecting;
+        self.quick_edit.clear();
         let cb = self.on_cancel.take();
         self.on_complete = None;
         self.release_overlay_images(window, cx);
@@ -1293,15 +1439,33 @@ impl SelectionOverlayView {
     }
 
     fn trigger_image_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.trigger_quick_capture(QuickCaptureOutcome::OpenInEditor, window, cx);
+    }
+
+    fn trigger_quick_capture(
+        &mut self,
+        outcome: QuickCaptureOutcome,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(rect) = self.state.confirmed.or(self.state.selection) {
+            self.quick_edit.commit_text();
+            let quick_objects = std::mem::take(&mut self.quick_edit.objects);
             let cb = self.on_complete.take();
+            // For QuickCopy, restore foreground focus before dismissing so the user lands right back
+            // in the app they want to paste into.
+            if outcome == QuickCaptureOutcome::QuickCopy {
+                if let Some(prev_fg) = self.prev_foreground_hwnd.take() {
+                    let _ = snagsoup_ui_huds::focus_external_hwnd(prev_fg);
+                }
+            }
             // Evict all overlay textures from every overlay window's DirectXAtlas BEFORE
             // removing those windows from `cx.windows`! (`cb` still holds its own CPU
             // `Arc<RenderImage>` clone for cropping.)
             self.release_overlay_images(window, cx);
             self.dismiss_overlays(window, cx);
             if let Some(cb) = cb {
-                cb(rect, window, cx);
+                cb(rect, outcome, quick_objects, window, cx);
             }
         }
     }
@@ -1421,9 +1585,102 @@ impl Render for SelectionOverlayView {
             .relative()
             .size_full()
             .when_some(self.focus_handle.clone(), |el, fh| el.track_focus(&fh))
-            .when(phase == OverlayPhase::Selecting, |el| el.cursor_crosshair())
+            .when(
+                phase == OverlayPhase::Selecting
+                    || (phase == OverlayPhase::PostSelectionToolbar
+                        && self.quick_edit.active_tool.is_some()),
+                |el| el.cursor_crosshair(),
+            )
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
+                if this.state.phase == OverlayPhase::PostSelectionToolbar
+                    && this.quick_edit.active_tool.is_some()
+                {
+                    let dy = match ev.delta {
+                        ScrollDelta::Lines(pt) => pt.y,
+                        ScrollDelta::Pixels(pt) => f32::from(pt.y) / 24.0,
+                    };
+                    if dy.abs() > 0.01 {
+                        this.quick_edit
+                            .adjust_stroke_width(if dy > 0.0 { 1.0 } else { -1.0 });
+                        cx.notify();
+                    }
+                }
+            }))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                match ev.keystroke.key.as_str() {
+                let key = ev.keystroke.key.as_str();
+                let ctrl = ev.keystroke.modifiers.control;
+
+                // Inline Text tool input takes priority while active
+                if this.state.phase == OverlayPhase::PostSelectionToolbar
+                    && this.quick_edit.editing_text.is_some()
+                {
+                    match key {
+                        "escape" => {
+                            this.quick_edit.cancel_text();
+                            this.rebuild_quick_preview(window, cx);
+                            cx.notify();
+                        }
+                        "enter" => {
+                            if ev.keystroke.modifiers.shift {
+                                this.quick_edit.push_text("\n");
+                            } else {
+                                this.quick_edit.commit_text();
+                            }
+                            this.rebuild_quick_preview(window, cx);
+                            cx.notify();
+                        }
+                        "backspace" => {
+                            this.quick_edit.backspace_text();
+                            this.rebuild_quick_preview(window, cx);
+                            cx.notify();
+                        }
+                        "space" => {
+                            this.quick_edit.push_text(" ");
+                            this.rebuild_quick_preview(window, cx);
+                            cx.notify();
+                        }
+                        _ => {
+                            if !ctrl && !ev.keystroke.modifiers.alt {
+                                if let Some(ref ch) = ev.keystroke.key_char {
+                                    if !ch.is_empty() && !ch.chars().all(|c| c.is_control()) {
+                                        this.quick_edit.push_text(ch);
+                                        this.rebuild_quick_preview(window, cx);
+                                        cx.notify();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+
+                // Lightshot-style shortcuts during PostSelectionToolbar
+                if this.state.phase == OverlayPhase::PostSelectionToolbar && ctrl {
+                    match key {
+                        "z" => {
+                            if this.quick_edit.undo() {
+                                this.rebuild_quick_preview(window, cx);
+                                cx.notify();
+                            }
+                            return;
+                        }
+                        "c" => {
+                            this.trigger_quick_capture(QuickCaptureOutcome::QuickCopy, window, cx);
+                            return;
+                        }
+                        "s" => {
+                            this.trigger_quick_capture(
+                                QuickCaptureOutcome::QuickSaveAs,
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+
+                match key {
                     "escape" => {
                         this.cancel_overlays(window, cx);
                     }
@@ -1472,8 +1729,34 @@ impl Render for SelectionOverlayView {
                         let dx = phys_x - lx;
                         let dy = phys_y - ly;
                         if dx != 0 || dy != 0 {
+                            let prev_rect = this.state.confirmed.or(this.state.selection);
                             this.state.apply_resize_handle_drag(handle, dx, dy);
                             this.state.last_resize_pos = Some((phys_x, phys_y));
+                            if let (Some(old_r), Some(new_r)) =
+                                (prev_rect, this.state.confirmed.or(this.state.selection))
+                            {
+                                this.quick_edit
+                                    .shift_objects(old_r.x - new_r.x, old_r.y - new_r.y);
+                                this.quick_base_crop = None;
+                                if this.quick_edit.has_visuals() {
+                                    this.rebuild_quick_preview(window, cx);
+                                }
+                            }
+                            cx.notify();
+                        }
+                    }
+                    return;
+                }
+
+                // Live Quick-Edit drag inside confirmed selection
+                if this.state.phase == OverlayPhase::PostSelectionToolbar
+                    && this.quick_edit.in_progress.is_some()
+                {
+                    if let Some(sel) = this.state.confirmed.or(this.state.selection) {
+                        let local_x = (phys_x as f64 - sel.x).clamp(0.0, sel.width.max(1.0));
+                        let local_y = (phys_y as f64 - sel.y).clamp(0.0, sel.height.max(1.0));
+                        if this.quick_edit.update_drag(PointF::new(local_x, local_y)) {
+                            this.rebuild_quick_preview(window, cx);
                             cx.notify();
                         }
                     }
@@ -1503,7 +1786,9 @@ impl Render for SelectionOverlayView {
                     }
                 }
 
-                let dragging = this.state.on_pointer_move(phys_x, phys_y, ev.modifiers.shift);
+                let dragging = this
+                    .state
+                    .on_pointer_move(phys_x, phys_y, ev.modifiers.shift);
                 if !dragging && (!this.hierarchy.is_empty() || !this.windows.is_empty()) {
                     let global_pt = PhysicalPoint {
                         x: this.state.monitor_left + phys_x,
@@ -1516,15 +1801,43 @@ impl Render for SelectionOverlayView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                    if this.state.phase != OverlayPhase::Selecting {
-                        return;
-                    }
                     let scale = window.scale_factor().max(0.5);
                     let phys_x = ((f32::from(ev.position.x) * scale).round() as i32)
                         .clamp(0, this.state.screen_width.saturating_sub(1) as i32);
                     let phys_y = ((f32::from(ev.position.y) * scale).round() as i32)
                         .clamp(0, this.state.screen_height.saturating_sub(1) as i32);
-                    this.state.on_pointer_press(phys_x, phys_y, ev.modifiers.shift);
+
+                    if this.state.phase == OverlayPhase::PostSelectionToolbar {
+                        if this.quick_edit.color_picker_open {
+                            this.quick_edit.color_picker_open = false;
+                            cx.notify();
+                        }
+                        if let Some(sel) = this.state.confirmed.or(this.state.selection) {
+                            let in_sel = (phys_x as f64) >= sel.x
+                                && (phys_x as f64) <= sel.x + sel.width
+                                && (phys_y as f64) >= sel.y
+                                && (phys_y as f64) <= sel.y + sel.height;
+                            if in_sel && this.quick_edit.active_tool.is_some() {
+                                let local_pt =
+                                    PointF::new(phys_x as f64 - sel.x, phys_y as f64 - sel.y);
+                                if this.quick_edit.begin_at(local_pt) {
+                                    this.rebuild_quick_preview(window, cx);
+                                    cx.notify();
+                                }
+                            } else if this.quick_edit.editing_text.is_some() {
+                                this.quick_edit.commit_text();
+                                this.rebuild_quick_preview(window, cx);
+                                cx.notify();
+                            }
+                        }
+                        return;
+                    }
+
+                    if this.state.phase != OverlayPhase::Selecting {
+                        return;
+                    }
+                    this.state
+                        .on_pointer_press(phys_x, phys_y, ev.modifiers.shift);
                     cx.notify();
                 }),
             )
@@ -1535,6 +1848,14 @@ impl Render for SelectionOverlayView {
                         this.state.active_resize_handle = None;
                         this.state.last_resize_pos = None;
                         cx.notify();
+                        return;
+                    }
+                    if this.state.phase == OverlayPhase::PostSelectionToolbar {
+                        if this.quick_edit.in_progress.is_some() {
+                            this.quick_edit.finish_drag();
+                            this.rebuild_quick_preview(window, cx);
+                            cx.notify();
+                        }
                         return;
                     }
                     if this.state.phase != OverlayPhase::Selecting {
@@ -1661,6 +1982,52 @@ impl Render for SelectionOverlayView {
                 .border_2()
                 .border_dashed()
                 .border_color(rgb(0xF5A623));
+
+            // Live composited Quick-Edit preview layer (Pen/Line/Arrow/Rect/Highlighter/Text/Blur)
+            if phase == OverlayPhase::PostSelectionToolbar {
+                if let Some(ref preview_img) = self.quick_preview_image {
+                    frame_div = frame_div.child(
+                        img(Arc::clone(preview_img))
+                            .object_fit(ObjectFit::Fill)
+                            .absolute()
+                            .inset_0()
+                            .w_full()
+                            .h_full(),
+                    );
+                }
+                if let Some(ref ed) = self.quick_edit.editing_text {
+                    let tx = to_logical(ed.origin.x as f32).clamp(2.0, (rw - 24.0).max(2.0));
+                    let ty = to_logical(ed.origin.y as f32).clamp(2.0, (rh - 24.0).max(2.0));
+                    let color_hex = ((ed.color.r as u32) << 16)
+                        | ((ed.color.g as u32) << 8)
+                        | (ed.color.b as u32);
+                    let display_txt = if ed.text.is_empty() {
+                        "Type text… |".to_string()
+                    } else {
+                        format!("{}|", ed.text)
+                    };
+                    frame_div = frame_div.child(
+                        div()
+                            .absolute()
+                            .left(px(tx))
+                            .top(px(ty))
+                            .px(px(6.0))
+                            .py(px(3.0))
+                            .rounded(px(4.0))
+                            .bg(rgba(0x111827CC))
+                            .border_1()
+                            .border_color(rgb(color_hex))
+                            .text_size(px(to_logical(ed.font_size as f32).clamp(12.0, 32.0)))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(if ed.text.is_empty() {
+                                rgba(0xFFFFFF99)
+                            } else {
+                                rgb(color_hex).into()
+                            })
+                            .child(display_txt),
+                    );
+                }
+            }
 
             if show_handles {
                 let handles: &[(ResizeHandle, &str, f32, f32)] = &[
@@ -1886,13 +2253,15 @@ impl Render for SelectionOverlayView {
                                 .when(
                                     self.state.shift_held
                                         || self.state.guideline != GuidelinePreset::Free,
-                                    |el| el.child(format!("Guide: {}", self.state.guideline.label())),
+                                    |el| {
+                                        el.child(format!("Guide: {}", self.state.guideline.label()))
+                                    },
                                 ),
                         ),
                 );
         }
 
-        // Snagit 2022 Large-Icon Floating All-in-One Capture Dialog & Video Pre-Recording Toolbar
+        // Snagit Floating All-in-One Bar + Lightshot Quick-Edit Vertical Toolbar & Video Pre-Recording Bar
         if matches!(
             phase,
             OverlayPhase::PostSelectionToolbar | OverlayPhase::VideoPreRecord
@@ -1903,26 +2272,302 @@ impl Render for SelectionOverlayView {
                 let rw = to_logical(sel.width as f32);
                 let rh = to_logical(sel.height as f32);
 
-                let bar_w = if phase == OverlayPhase::PostSelectionToolbar {
-                    468.0f32
-                } else {
-                    548.0f32
-                };
-                let bar_h = 58.0f32;
-                let centered_x = rx + (rw - bar_w) * 0.5;
-                let bar_x = centered_x.clamp(8.0, (mon_logical_w - bar_w - 8.0).max(8.0));
-                let below_y = ry + rh + 12.0;
-                let bar_y = if below_y + bar_h <= mon_logical_h - 8.0 {
-                    below_y
-                } else if ry - bar_h - 12.0 >= 8.0 {
-                    ry - bar_h - 12.0
-                } else {
-                    (mon_logical_h - bar_h - 12.0).max(8.0)
-                };
-
+                let engaged = self.quick_edit.is_engaged();
                 let w_str = format!("{:.0}", sel.width);
                 let h_str = format!("{:.0}", sel.height);
                 let white_icon: gpui::Hsla = rgb(0xFFFFFF).into();
+
+                // Lightshot-style top-left dimension badge (`550 × 290`)
+                if phase == OverlayPhase::PostSelectionToolbar {
+                    let badge_top = if ry >= 32.0 { ry - 28.0 } else { ry + 6.0 };
+                    let badge_left = rx.clamp(8.0, (mon_logical_w - 160.0).max(8.0));
+                    let badge_text = if let Some(tool) = self.quick_edit.active_tool {
+                        format!(
+                            "{w_str}×{h_str} · {} ({:.0}px)",
+                            tool.label(),
+                            self.quick_edit.stroke_width
+                        )
+                    } else {
+                        format!("{w_str}×{h_str}")
+                    };
+                    root = root.child(
+                        div()
+                            .absolute()
+                            .left(px(badge_left))
+                            .top(px(badge_top))
+                            .px(px(8.0))
+                            .py(px(3.0))
+                            .rounded(px(4.0))
+                            .bg(rgba(0x1E293BDD))
+                            .border_1()
+                            .border_color(rgba(0xFFFFFF33))
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(0xFFFFFF))
+                            .child(badge_text),
+                    );
+
+                    // Lightshot-style Vertical Quick-Edit Toolbar docked to the right of selection
+                    let vbar_w = 40.0f32;
+                    let vbar_h = 334.0f32;
+                    let vbar_x = if rx + rw + 8.0 + vbar_w <= mon_logical_w - 6.0 {
+                        rx + rw + 8.0
+                    } else if rx - vbar_w - 8.0 >= 6.0 {
+                        rx - vbar_w - 8.0
+                    } else {
+                        (rx + rw - vbar_w - 8.0).clamp(8.0, (mon_logical_w - vbar_w - 8.0).max(8.0))
+                    };
+                    let vbar_y = (ry + rh - vbar_h)
+                        .max(ry)
+                        .clamp(8.0, (mon_logical_h - vbar_h - 8.0).max(8.0));
+
+                    let active_tool = self.quick_edit.active_tool;
+                    let color_hex = self.quick_edit.color_rgb_u32();
+                    let can_undo = self.quick_edit.can_undo();
+
+                    let mut vbar = div()
+                        .id("lightshot-quick-edit-vbar")
+                        .absolute()
+                        .left(px(vbar_x))
+                        .top(px(vbar_y))
+                        .w(px(vbar_w))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(4.0))
+                        .py(px(6.0))
+                        .px(px(4.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(0x3B4C5C))
+                        .border_1()
+                        .border_color(rgb(0x5C7388))
+                        .shadow_lg()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+                    let tool_buttons: &[(QuickEditTool, &str, SnagIcon)] = &[
+                        (QuickEditTool::Pen, "qe-tool-pen", SnagIcon::Pen),
+                        (QuickEditTool::Line, "qe-tool-line", SnagIcon::Line),
+                        (QuickEditTool::Arrow, "qe-tool-arrow", SnagIcon::Arrow),
+                        (
+                            QuickEditTool::Rectangle,
+                            "qe-tool-rect",
+                            SnagIcon::RectOutline,
+                        ),
+                        (
+                            QuickEditTool::Highlighter,
+                            "qe-tool-hl",
+                            SnagIcon::Highlighter,
+                        ),
+                        (QuickEditTool::Text, "qe-tool-text", SnagIcon::Text),
+                        (QuickEditTool::Blur, "qe-tool-blur", SnagIcon::Blur),
+                    ];
+
+                    for &(tool, btn_id, icon) in tool_buttons {
+                        let is_sel = active_tool == Some(tool);
+                        vbar = vbar.child(
+                            div()
+                                .id(btn_id)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(30.0))
+                                .rounded(px(5.0))
+                                .bg(if is_sel { rgb(0x00A4E4) } else { rgb(0x4A5E70) })
+                                .hover(|s| s.bg(if is_sel { rgb(0x1BB4F2) } else { rgb(0x607385) }))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.quick_edit.toggle_tool(tool);
+                                    this.rebuild_quick_preview(window, cx);
+                                    cx.notify();
+                                }))
+                                .child(icon.render(px(17.0), white_icon)),
+                        );
+                    }
+
+                    // Divider
+                    vbar = vbar.child(
+                        div()
+                            .w(px(24.0))
+                            .h(px(1.0))
+                            .bg(rgba(0xFFFFFF33))
+                            .my(px(2.0)),
+                    );
+
+                    // Color swatch button
+                    vbar = vbar.child(
+                        div()
+                            .id("qe-color-swatch")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(30.0))
+                            .rounded(px(5.0))
+                            .bg(if self.quick_edit.color_picker_open {
+                                rgb(0x607385)
+                            } else {
+                                rgb(0x4A5E70)
+                            })
+                            .hover(|s| s.bg(rgb(0x607385)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.quick_edit.color_picker_open =
+                                    !this.quick_edit.color_picker_open;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .size(px(18.0))
+                                    .rounded(px(4.0))
+                                    .bg(rgb(color_hex))
+                                    .border_2()
+                                    .border_color(rgb(0xFFFFFF)),
+                            ),
+                    );
+
+                    // Undo button (`Ctrl+Z`)
+                    vbar = vbar.child(
+                        div()
+                            .id("qe-btn-undo")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(30.0))
+                            .rounded(px(5.0))
+                            .bg(if can_undo {
+                                rgb(0x4A5E70)
+                            } else {
+                                rgb(0x32404D)
+                            })
+                            .when(can_undo, |s| {
+                                s.hover(|h| h.bg(rgb(0x607385))).cursor_pointer()
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                if this.quick_edit.undo() {
+                                    this.rebuild_quick_preview(window, cx);
+                                    cx.notify();
+                                }
+                            }))
+                            .child(SnagIcon::Undo.render(
+                                px(17.0),
+                                if can_undo {
+                                    white_icon
+                                } else {
+                                    rgba(0xFFFFFF55).into()
+                                },
+                            )),
+                    );
+
+                    root = root.child(vbar);
+
+                    // Compact Color & Stroke Thickness Popup next to the Color Swatch
+                    if self.quick_edit.color_picker_open {
+                        let pop_w = 152.0f32;
+                        let pop_h = 104.0f32;
+                        let pop_x = if vbar_x + vbar_w + 6.0 + pop_w <= mon_logical_w - 6.0 {
+                            vbar_x + vbar_w + 6.0
+                        } else {
+                            (vbar_x - pop_w - 6.0).max(6.0)
+                        };
+                        let pop_y = (vbar_y + vbar_h - pop_h)
+                            .clamp(8.0, (mon_logical_h - pop_h - 8.0).max(8.0));
+
+                        let mut swatch_grid = div().flex().flex_row().flex_wrap().gap(px(6.0));
+                        for (idx, &(hex, col)) in QUICK_EDIT_COLORS.iter().enumerate() {
+                            let is_cur = self.quick_edit.color == col;
+                            swatch_grid = swatch_grid.child(
+                                div()
+                                    .id(("qe-swatch", idx))
+                                    .size(px(22.0))
+                                    .rounded(px(4.0))
+                                    .bg(rgb(hex))
+                                    .border_2()
+                                    .border_color(if is_cur {
+                                        rgb(0x00A4E4)
+                                    } else {
+                                        rgba(0xFFFFFF88)
+                                    })
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.quick_edit.color = col;
+                                        if let Some(ref mut ed) = this.quick_edit.editing_text {
+                                            ed.color = col;
+                                        }
+                                        this.quick_edit.color_picker_open = false;
+                                        cx.notify();
+                                    })),
+                            );
+                        }
+
+                        let mut size_row = div().flex().flex_row().gap(px(4.0)).mt(px(6.0));
+                        for (idx, &(lbl, width_px)) in QUICK_EDIT_STROKE_PRESETS.iter().enumerate()
+                        {
+                            let is_cur = (self.quick_edit.stroke_width - width_px).abs() < 0.6;
+                            size_row = size_row.child(
+                                div()
+                                    .id(("qe-size", idx))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flex_1()
+                                    .h(px(24.0))
+                                    .rounded(px(4.0))
+                                    .bg(if is_cur { rgb(0x00A4E4) } else { rgb(0x4A5E70) })
+                                    .hover(|s| s.bg(rgb(0x607385)))
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgb(0xFFFFFF))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.quick_edit.stroke_width = width_px;
+                                        cx.notify();
+                                    }))
+                                    .child(lbl),
+                            );
+                        }
+
+                        root = root.child(
+                            div()
+                                .id("qe-color-popup")
+                                .absolute()
+                                .left(px(pop_x))
+                                .top(px(pop_y))
+                                .w(px(pop_w))
+                                .p(px(8.0))
+                                .rounded(px(8.0))
+                                .bg(rgb(0x2B3946))
+                                .border_1()
+                                .border_color(rgb(0x5C7388))
+                                .shadow_lg()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(swatch_grid)
+                                .child(size_row),
+                        );
+                    }
+                }
+
+                let bar_w = if phase == OverlayPhase::PostSelectionToolbar {
+                    if engaged { 336.0f32 } else { 496.0f32 }
+                } else {
+                    548.0f32
+                };
+                let bar_h = 54.0f32;
+                let centered_x = rx + (rw - bar_w) * 0.5;
+                let bar_x = centered_x.clamp(8.0, (mon_logical_w - bar_w - 8.0).max(8.0));
+                let below_y = ry + rh + 10.0;
+                let bar_y = if below_y + bar_h <= mon_logical_h - 8.0 {
+                    below_y
+                } else if ry - bar_h - 10.0 >= 8.0 {
+                    ry - bar_h - 10.0
+                } else {
+                    (mon_logical_h - bar_h - 10.0).max(8.0)
+                };
 
                 let dims_box = |txt: String| {
                     div()
@@ -1970,9 +2615,9 @@ impl Render for SelectionOverlayView {
                         .flex_wrap()
                         .items_center()
                         .justify_center()
-                        .gap(px(8.0))
+                        .gap(px(6.0))
                         .px(px(8.0))
-                        .py(px(7.0))
+                        .py(px(6.0))
                         .rounded(px(8.0))
                         .bg(rgb(0x3B4C5C))
                         .border_1()
@@ -1980,95 +2625,158 @@ impl Render for SelectionOverlayView {
                         .shadow_lg()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        // 1. Capture Image (Big Cyan Camera Button)
+                        // 1. Quick Copy to Clipboard + Save to Library (`Ctrl+C`)
+                        .child(
+                            div()
+                                .id("aio-btn-quick-copy")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(5.0))
+                                .px(px(11.0))
+                                .h(px(38.0))
+                                .rounded(px(6.0))
+                                .bg(rgb(0x16A34A))
+                                .hover(|s| s.bg(rgb(0x22C55E)))
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(0xFFFFFF))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.trigger_quick_capture(
+                                        QuickCaptureOutcome::QuickCopy,
+                                        window,
+                                        cx,
+                                    );
+                                }))
+                                .child(SnagIcon::Copy.render(px(17.0), white_icon))
+                                .child("Copy"),
+                        )
+                        // 2. Quick Save As + Save to Library (`Ctrl+S`)
+                        .child(
+                            div()
+                                .id("aio-btn-quick-save")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(5.0))
+                                .px(px(11.0))
+                                .h(px(38.0))
+                                .rounded(px(6.0))
+                                .bg(rgb(0x2563EB))
+                                .hover(|s| s.bg(rgb(0x3B82F6)))
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(0xFFFFFF))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.trigger_quick_capture(
+                                        QuickCaptureOutcome::QuickSaveAs,
+                                        window,
+                                        cx,
+                                    );
+                                }))
+                                .child(SnagIcon::Save.render(px(17.0), white_icon))
+                                .child("Save As"),
+                        )
+                        // 3. Open in Full SnagSoup Editor (`Enter`)
                         .child(
                             div()
                                 .id("aio-btn-image")
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .w(px(58.0))
-                                .h(px(42.0))
+                                .gap(px(5.0))
+                                .px(px(10.0))
+                                .h(px(38.0))
                                 .rounded(px(6.0))
                                 .bg(rgb(0x00A4E4))
                                 .hover(|s| s.bg(rgb(0x1BB4F2)))
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(0xFFFFFF))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.trigger_image_capture(window, cx);
                                 }))
-                                .child(SnagIcon::CameraCapture.render(px(25.0), white_icon)),
+                                .child(SnagIcon::CameraCapture.render(px(18.0), white_icon))
+                                .child("Editor"),
                         )
-                        // 2. Record Video (Big Cyan Camcorder Button)
-                        .child(
-                            div()
-                                .id("aio-btn-video")
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(58.0))
-                                .h(px(42.0))
-                                .rounded(px(6.0))
-                                .bg(rgb(0x00A4E4))
-                                .hover(|s| s.bg(rgb(0x1BB4F2)))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.state.phase = OverlayPhase::VideoPreRecord;
-                                    cx.notify();
-                                }))
-                                .child(SnagIcon::VideoCapture.render(px(25.0), white_icon)),
-                        )
-                        // 3. Panoramic / Scrolling Capture (Big Cyan 4-Arrow Camera Button)
-                        .child(
-                            div()
-                                .id("aio-btn-scroll")
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(58.0))
-                                .h(px(42.0))
-                                .rounded(px(6.0))
-                                .bg(rgb(0x00A4E4))
-                                .hover(|s| s.bg(rgb(0x1BB4F2)))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.trigger_scrolling_capture(window, cx);
-                                }))
-                                .child(SnagIcon::PanoramicCapture.render(px(25.0), white_icon)),
-                        )
-                        // Center: [ W ] × [ H ]
-                        .child(dims_group)
-                        // 4. Redo Selection (Slate Circular Counter-Clockwise Arrow Button)
+                        // 4 & 5. Record Video + Scrolling Capture (auto-hidden when quick-editing!)
+                        .when(!engaged, |bar| {
+                            bar.child(
+                                div()
+                                    .id("aio-btn-video")
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(44.0))
+                                    .h(px(38.0))
+                                    .rounded(px(6.0))
+                                    .bg(rgb(0x00A4E4))
+                                    .hover(|s| s.bg(rgb(0x1BB4F2)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.state.phase = OverlayPhase::VideoPreRecord;
+                                        cx.notify();
+                                    }))
+                                    .child(SnagIcon::VideoCapture.render(px(21.0), white_icon)),
+                            )
+                            .child(
+                                div()
+                                    .id("aio-btn-scroll")
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(44.0))
+                                    .h(px(38.0))
+                                    .rounded(px(6.0))
+                                    .bg(rgb(0x00A4E4))
+                                    .hover(|s| s.bg(rgb(0x1BB4F2)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.trigger_scrolling_capture(window, cx);
+                                    }))
+                                    .child(SnagIcon::PanoramicCapture.render(px(21.0), white_icon)),
+                            )
+                        })
+                        // 6. Redo Selection
                         .child(
                             div()
                                 .id("aio-btn-redo")
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .w(px(54.0))
-                                .h(px(42.0))
+                                .w(px(40.0))
+                                .h(px(38.0))
                                 .rounded(px(6.0))
                                 .bg(rgb(0x607385))
                                 .hover(|s| s.bg(rgb(0x73889C)))
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
+                                    this.quick_edit.clear();
+                                    this.quick_base_crop = None;
+                                    this.drop_quick_preview(window, cx);
                                     this.state.redo_selection();
                                     cx.notify();
                                 }))
-                                .child(SnagIcon::RedoCycle.render(px(22.0), white_icon)),
+                                .child(SnagIcon::RedoCycle.render(px(19.0), white_icon)),
                         )
-                        // 5. Cancel (Slate Bold Close X Button)
+                        // 7. Cancel (`Esc`)
                         .child(
                             div()
                                 .id("aio-btn-cancel")
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .w(px(54.0))
-                                .h(px(42.0))
+                                .w(px(40.0))
+                                .h(px(38.0))
                                 .rounded(px(6.0))
                                 .bg(rgb(0x607385))
                                 .hover(|s| s.bg(rgb(0x73889C)))
@@ -2077,7 +2785,7 @@ impl Render for SelectionOverlayView {
                                     cx.stop_propagation();
                                     this.cancel_overlays(window, cx);
                                 }))
-                                .child(SnagIcon::CloseBold.render(px(21.0), white_icon)),
+                                .child(SnagIcon::CloseBold.render(px(18.0), white_icon)),
                         )
                 } else {
                     let mic_on = self.state.record_mic;
@@ -2164,7 +2872,8 @@ impl Render for SelectionOverlayView {
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
-                                    this.state.record_system_audio = !this.state.record_system_audio;
+                                    this.state.record_system_audio =
+                                        !this.state.record_system_audio;
                                     cx.notify();
                                 }))
                                 .child(
@@ -2275,7 +2984,9 @@ mod tests {
     fn post_selection_toolbar_and_8_handle_resize() {
         let mut st = SelectionOverlayState::new_for_monitor(-1920, 0, 1920, 1080);
         st.selection = Some(RectF::new(100.0, 100.0, 400.0, 300.0));
-        let sel = st.enter_post_selection().expect("should enter post-selection");
+        let sel = st
+            .enter_post_selection()
+            .expect("should enter post-selection");
         assert_eq!(st.phase, OverlayPhase::PostSelectionToolbar);
         assert_eq!(sel, RectF::new(100.0, 100.0, 400.0, 300.0));
 
@@ -2365,7 +3076,9 @@ mod tests {
         let frozen_screens = match freezer.freeze_all_monitors_bgra_parallel() {
             Ok(s) => s,
             Err(snagsoup_capture::CaptureError::AccessDenied) => {
-                eprintln!("Skipping live multi-monitor freeze assertion: host desktop is non-interactive");
+                eprintln!(
+                    "Skipping live multi-monitor freeze assertion: host desktop is non-interactive"
+                );
                 return;
             }
             Err(other) => panic!("instant parallel BGRA freeze failed: {other:?}"),
@@ -2456,7 +3169,9 @@ mod tests {
         let (_bmp_out, cur_outside) =
             crop_frozen_screen(&frozen, RectF::new(120.0, 120.0, 60.0, 60.0), true);
         assert!(cur_outside.is_none());
-        assert!(build_frozen_cursor_overlay(frozen.cursor.as_ref(), 0, 0, 200, 200, false).is_none());
+        assert!(
+            build_frozen_cursor_overlay(frozen.cursor.as_ref(), 0, 0, 200, 200, false).is_none()
+        );
         let ov_on = build_frozen_cursor_overlay(frozen.cursor.as_ref(), 0, 0, 200, 200, true)
             .expect("frozen cursor overlay must be created when Capture Cursor is ON");
         assert_eq!((ov_on.0, ov_on.1, ov_on.2, ov_on.3), (50, 50, 16, 16));
@@ -2482,7 +3197,9 @@ mod tests {
         let p_idx = (13 * 60 + 13) * 4;
         assert_eq!(&flat[p_idx..p_idx + 4], &[16, 185, 129, 255]);
         assert!(
-            !flat.chunks_exact(4).any(|px| px[0] == 217 && px[1] == 43 && px[2] == 43),
+            !flat
+                .chunks_exact(4)
+                .any(|px| px[0] == 217 && px[1] == 43 && px[2] == 43),
             "flattened capture with cursor must never contain default #D92B2B red rectangle border"
         );
     }

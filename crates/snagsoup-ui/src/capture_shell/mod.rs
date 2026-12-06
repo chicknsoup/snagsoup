@@ -7,6 +7,7 @@
 pub mod capture_window;
 pub mod oneclick;
 pub mod overlay;
+pub mod quick_edit;
 pub mod recording_flow;
 
 pub use capture_window::{
@@ -15,7 +16,8 @@ pub use capture_window::{
 };
 pub use oneclick::OneClickWidget;
 pub use overlay::{
-    GuidelinePreset, MagnifierSample, OverlayPhase, ScrollArrowsHint, SelectionOverlayState,
-    SelectionOverlayView, VideoRecordRequest,
+    GuidelinePreset, MagnifierSample, OverlayPhase, QuickCaptureOutcome, ScrollArrowsHint,
+    SelectionOverlayState, SelectionOverlayView, VideoRecordRequest,
 };
+pub use quick_edit::{QuickEditState, QuickEditTool};
 pub use recording_flow::{LiveRecordingHudView, open_live_recording_hud};

@@ -26,10 +26,10 @@ use gpui::{
 };
 
 /// 4-component build version string (`x.x.x.x`).
-pub const APP_VERSION_FULL: &str = "1.4.2.9";
+pub const APP_VERSION_FULL: &str = "1.4.3.0";
 
 /// Canonical application window title (`SnagSoup vx.x.x.x`).
-pub const APP_TITLE: &str = "SnagSoup v1.4.2.9";
+pub const APP_TITLE: &str = "SnagSoup v1.4.3.0";
 
 /// Standard native Windows 11 titlebar configuration displaying `[Emerald S Icon] SnagSoup v1.0.0.0`.
 pub fn default_titlebar_options() -> TitlebarOptions {
@@ -46,7 +46,9 @@ pub fn default_titlebar_options() -> TitlebarOptions {
 /// (see `vendor/zed/crates/gpui/src/assets.rs:42`). Swapping `R <-> B` here prevents
 /// red/blue channel inversion (e.g. blue Windows 11 wallpapers turning brown-orange).
 pub fn rgba_to_bgra_render_image(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<RenderImage>> {
-    let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    let expected = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
     if width == 0 || height == 0 || rgba.len() != expected {
         return None;
     }
@@ -66,7 +68,9 @@ pub fn bgra_vec_to_render_image(
     height: u32,
     bgra: Vec<u8>,
 ) -> Option<Arc<RenderImage>> {
-    let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    let expected = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
     if width == 0 || height == 0 || bgra.len() != expected {
         return None;
     }
@@ -84,7 +88,8 @@ use crate::capture_shell::capture_window::{
     PREFS_DIALOG_WIDTH, PreferencesTab,
 };
 use crate::capture_shell::overlay::{
-    VideoRecordRequest, crop_frozen_screen, open_selection_overlay_window_full,
+    QuickCaptureOutcome, VideoRecordRequest, crop_frozen_screen,
+    open_selection_overlay_window_with_quick_actions,
 };
 use crate::capture_shell::{
     CaptureWindowView, LiveRecordingHudView, OneClickWidget, open_live_recording_hud,
@@ -189,7 +194,8 @@ fn ensure_single_instance_ipc_listener(cx: &mut App) {
                 let _ = cx.update(|cx| {
                     use snagsoup_win_platform::single_instance::InstanceCommand;
                     match cmd {
-                        InstanceCommand::ActivateCaptureWindow | InstanceCommand::ActivateOneClick => {
+                        InstanceCommand::ActivateCaptureWindow
+                        | InstanceCommand::ActivateOneClick => {
                             open_or_focus_capture_window(cx);
                         }
                         InstanceCommand::OpenEditor(file) => {
@@ -377,9 +383,9 @@ pub(crate) fn record_last_capture_rect(rect: RectF) {
 fn trigger_repeat_last_capture(cx: &mut App) {
     let mut preset = ACTIVE_CAPTURE_WINDOW
         .with(|cell| {
-            cell.borrow().as_ref().and_then(|h| {
-                h.update(cx, |view, _, _| view.state.active.clone()).ok()
-            })
+            cell.borrow()
+                .as_ref()
+                .and_then(|h| h.update(cx, |view, _, _| view.state.active.clone()).ok())
         })
         .unwrap_or_default();
 
@@ -489,8 +495,8 @@ fn toggle_show_hide_app_window(cx: &mut App) {
     }
 }
 
-pub(crate) fn current_live_hotkey_statuses(
-) -> std::collections::HashMap<HotkeySlot, snagsoup_win_platform::hotkey::HotkeyAvailability> {
+pub(crate) fn current_live_hotkey_statuses()
+-> std::collections::HashMap<HotkeySlot, snagsoup_win_platform::hotkey::HotkeyAvailability> {
     LIVE_HOTKEY_STATUSES.with(|cell| cell.borrow().clone())
 }
 
@@ -979,20 +985,63 @@ pub fn open_or_focus_capture_window(cx: &mut App) {
     cx.activate(true);
 }
 
-/// Open (or reuse) the Editor window initialized with a freshly captured bitmap & optional cursor object,
-/// immediately raising and focusing it to the foreground.
-pub fn open_editor_with_capture(
+/// Flatten `bmp` + optional `cursor_obj` + `extra_objects` into straight-alpha RGBA8.
+fn flatten_capture_rgba(
+    bmp: &TiledBitmap,
+    cursor_obj: Option<&CaptureObject>,
+    extra_objects: &[CaptureObject],
+) -> (u32, u32, Vec<u8>) {
+    if cursor_obj.is_none() && extra_objects.is_empty() {
+        return (bmp.width(), bmp.height(), bmp.to_rgba());
+    }
+    let mut objects = Vec::with_capacity(extra_objects.len() + 1);
+    if let Some(cur) = cursor_obj {
+        objects.push(cur.clone());
+    }
+    objects.extend(extra_objects.iter().cloned());
+    let page = snagsoup_model::SnagxPage {
+        capture_canvas_width: Some(bmp.width() as f64),
+        capture_canvas_height: Some(bmp.height() as f64),
+        capture_background_color: Some(snagsoup_model::ColorRgba::WHITE),
+        capture_objects: objects,
+        ..snagsoup_model::SnagxPage::default()
+    };
+    snagsoup_canvas::SceneCompositor::new(&page, Some(bmp))
+        .flatten_to_rgba()
+        .unwrap_or_else(|_| (bmp.width(), bmp.height(), bmp.to_rgba()))
+}
+
+/// Silently persist a capture (including quick-edit annotations) into SnagSoup's `.snagx` Library.
+fn persist_capture_to_library(
     bmp: TiledBitmap,
     cursor_obj: Option<CaptureObject>,
+    extra_objects: Vec<CaptureObject>,
+) {
+    let mut silent_state = EditorShellState::default();
+    silent_state.load_captured_bitmap_with_objects(bmp, cursor_obj, extra_objects);
+}
+
+/// Open (or reuse) the Editor window initialized with a freshly captured bitmap & optional cursor object,
+/// immediately raising and focusing it to the foreground.
+pub fn open_editor_with_capture(bmp: TiledBitmap, cursor_obj: Option<CaptureObject>, cx: &mut App) {
+    open_editor_with_capture_objects(bmp, cursor_obj, Vec::new(), cx);
+}
+
+/// Open (or reuse) the Editor window initialized with a freshly captured bitmap, optional cursor,
+/// and any Lightshot-style quick annotations (preserved as editable vector/blur objects).
+pub fn open_editor_with_capture_objects(
+    bmp: TiledBitmap,
+    cursor_obj: Option<CaptureObject>,
+    extra_objects: Vec<CaptureObject>,
     cx: &mut App,
 ) {
-    let mut bmp_slot = Some((bmp, cursor_obj));
+    let mut bmp_slot = Some((bmp, cursor_obj, extra_objects));
     let updated_existing = ACTIVE_EDITOR_WINDOW.with(|cell| {
         if let Some(handle) = *cell.borrow() {
             if handle
                 .update(cx, |view, window, cx| {
-                    if let Some((b, c)) = bmp_slot.take() {
-                        view.state.load_captured_bitmap(b, c);
+                    if let Some((b, c, extra)) = bmp_slot.take() {
+                        view.state.load_captured_bitmap_with_objects(b, c, extra);
                     }
                     if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                         let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
@@ -1012,7 +1061,7 @@ pub fn open_editor_with_capture(
         return;
     }
 
-    let Some((bmp, cursor_obj)) = bmp_slot else {
+    let Some((bmp, cursor_obj, extra_objects)) = bmp_slot else {
         return;
     };
     let bounds = Bounds::centered(None, size(px(1240.0), px(780.0)), cx);
@@ -1045,7 +1094,8 @@ pub fn open_editor_with_capture(
             });
             cx.new(move |_| {
                 let mut view = EditorShellView::new(None);
-                view.state.load_captured_bitmap(bmp, cursor_obj);
+                view.state
+                    .load_captured_bitmap_with_objects(bmp, cursor_obj, extra_objects);
                 view
             })
         },
@@ -1157,48 +1207,142 @@ fn run_preset_immediate(
     let hidden_for_deliver = hidden_hwnds.clone();
     let hidden_for_err = hidden_hwnds.clone();
 
-    let deliver = move |bmp: TiledBitmap, cursor_obj: Option<CaptureObject>, cx: &mut App| {
-        if copy_clip || matches!(share_dest.as_deref(), Some("Clipboard")) {
-            let img = snagsoup_win_platform::clipboard::RgbaImage {
-                width: bmp.width(),
-                height: bmp.height(),
-                data: bmp.to_rgba(),
-            };
-            let _ = snagsoup_win_platform::clipboard::write_image_to_clipboard(&img);
-        }
-        if let Some(ref dest) = share_dest {
-            let target_opt = match dest.as_str() {
-                "File (Auto-save)" => Some(snagsoup_ui_library::ShareTargetKind::FileAutoSave),
-                "Word" => Some(snagsoup_ui_library::ShareTargetKind::OfficeWord),
-                "PowerPoint" => Some(snagsoup_ui_library::ShareTargetKind::OfficePowerPoint),
-                "Excel" => Some(snagsoup_ui_library::ShareTargetKind::OfficeExcel),
-                "Email" => Some(snagsoup_ui_library::ShareTargetKind::EmailMapi),
-                _ => None,
-            };
-            if let Some(target) = target_opt {
-                let mut sm = snagsoup_ui_library::ShareMenuView::new(capture_storage_dir(), None);
-                let _ = sm.execute_share(
-                    target,
-                    bmp.width(),
-                    bmp.height(),
-                    &bmp.to_rgba(),
-                    "SnagSoup_Capture",
-                );
+    let deliver = move |bmp: TiledBitmap,
+                        cursor_obj: Option<CaptureObject>,
+                        extra_objects: Vec<CaptureObject>,
+                        outcome: QuickCaptureOutcome,
+                        cx: &mut App| {
+        match outcome {
+            QuickCaptureOutcome::QuickCopy => {
+                let (w, h, rgba) = flatten_capture_rgba(&bmp, cursor_obj.as_ref(), &extra_objects);
+                let img = snagsoup_win_platform::clipboard::RgbaImage {
+                    width: w,
+                    height: h,
+                    data: rgba,
+                };
+                let _ = snagsoup_win_platform::clipboard::write_image_to_clipboard(&img);
+                persist_capture_to_library(bmp, cursor_obj, extra_objects);
+                if let Some(prev_fg) = prev_external_fg {
+                    for &hwnd in &hidden_for_deliver {
+                        let _ = snagsoup_ui_huds::show_window_noactivate_hwnd(hwnd);
+                    }
+                    let _ = snagsoup_ui_huds::focus_external_hwnd(prev_fg);
+                } else if let Some(&first_hwnd) = hidden_for_deliver.first() {
+                    let _ = snagsoup_ui_huds::restore_and_focus_hwnd(first_hwnd);
+                }
+                snagsoup_capture::release_wgc_pools();
+                if hidden_for_deliver.is_empty()
+                    && !has_other_visible_ui_windows(cx, false, false)
+                    && CapturePreferences::load_or_default().close_to_tray
+                {
+                    handoff_to_tier0_tray(cx);
+                }
+            }
+            QuickCaptureOutcome::QuickSaveAs => {
+                let (w, h, rgba) = flatten_capture_rgba(&bmp, cursor_obj.as_ref(), &extra_objects);
+                persist_capture_to_library(bmp, cursor_obj, extra_objects);
+                snagsoup_capture::release_wgc_pools();
+
+                let default_dir = std::env::var("USERPROFILE")
+                    .map(|p| PathBuf::from(p).join("Pictures"))
+                    .ok()
+                    .filter(|p| p.exists())
+                    .unwrap_or_else(capture_storage_dir);
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let suggested = format!("SnagSoup_{ts}.png");
+                let rx = cx.prompt_for_new_path(&default_dir, Some(&suggested));
+                let hidden_after_save = hidden_for_deliver.clone();
+                cx.spawn(async move |cx| {
+                    if let Ok(Ok(Some(mut out_path))) = rx.await {
+                        let ext = out_path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|s| s.to_ascii_lowercase());
+                        let fmt = match ext.as_deref() {
+                            Some("jpg") | Some("jpeg") => {
+                                snagsoup_library_export::RasterExportFormat::Jpeg { quality: 92 }
+                            }
+                            Some("webp") => snagsoup_library_export::RasterExportFormat::WebP,
+                            Some("bmp") => snagsoup_library_export::RasterExportFormat::Bmp,
+                            Some("png") => snagsoup_library_export::RasterExportFormat::Png,
+                            _ => {
+                                out_path.set_extension("png");
+                                snagsoup_library_export::RasterExportFormat::Png
+                            }
+                        };
+                        if let Ok(bytes) =
+                            snagsoup_library_export::export_raster_bytes(w, h, &rgba, fmt)
+                        {
+                            let _ = std::fs::write(&out_path, bytes);
+                        }
+                    }
+                    let _ = cx.update(|cx| {
+                        if let Some(prev_fg) = prev_external_fg {
+                            for &hwnd in &hidden_after_save {
+                                let _ = snagsoup_ui_huds::show_window_noactivate_hwnd(hwnd);
+                            }
+                            let _ = snagsoup_ui_huds::focus_external_hwnd(prev_fg);
+                        } else if let Some(&first_hwnd) = hidden_after_save.first() {
+                            let _ = snagsoup_ui_huds::restore_and_focus_hwnd(first_hwnd);
+                        }
+                        if hidden_after_save.is_empty()
+                            && !has_other_visible_ui_windows(cx, false, false)
+                            && CapturePreferences::load_or_default().close_to_tray
+                        {
+                            handoff_to_tier0_tray(cx);
+                        }
+                    });
+                })
+                .detach();
+            }
+            QuickCaptureOutcome::OpenInEditor => {
+                if copy_clip || matches!(share_dest.as_deref(), Some("Clipboard")) {
+                    let (w, h, rgba) =
+                        flatten_capture_rgba(&bmp, cursor_obj.as_ref(), &extra_objects);
+                    let img = snagsoup_win_platform::clipboard::RgbaImage {
+                        width: w,
+                        height: h,
+                        data: rgba,
+                    };
+                    let _ = snagsoup_win_platform::clipboard::write_image_to_clipboard(&img);
+                }
+                if let Some(ref dest) = share_dest {
+                    let target_opt = match dest.as_str() {
+                        "File (Auto-save)" => {
+                            Some(snagsoup_ui_library::ShareTargetKind::FileAutoSave)
+                        }
+                        "Word" => Some(snagsoup_ui_library::ShareTargetKind::OfficeWord),
+                        "PowerPoint" => {
+                            Some(snagsoup_ui_library::ShareTargetKind::OfficePowerPoint)
+                        }
+                        "Excel" => Some(snagsoup_ui_library::ShareTargetKind::OfficeExcel),
+                        "Email" => Some(snagsoup_ui_library::ShareTargetKind::EmailMapi),
+                        _ => None,
+                    };
+                    if let Some(target) = target_opt {
+                        let (w, h, rgba) =
+                            flatten_capture_rgba(&bmp, cursor_obj.as_ref(), &extra_objects);
+                        let mut sm =
+                            snagsoup_ui_library::ShareMenuView::new(capture_storage_dir(), None);
+                        let _ = sm.execute_share(target, w, h, &rgba, "SnagSoup_Capture");
+                    }
+                }
+                if open_editor {
+                    open_editor_with_capture_objects(bmp, cursor_obj, extra_objects, cx);
+                } else {
+                    persist_capture_to_library(bmp, cursor_obj, extra_objects);
+                    if let Some(&first_hwnd) = hidden_for_deliver.first() {
+                        let _ = snagsoup_ui_huds::restore_and_focus_hwnd(first_hwnd);
+                    }
+                }
+                // Release WGC capture rings + shared WGC D3D11 device immediately once capture is delivered
+                // so all monitors' frame pools don't stay pinned while editing.
+                snagsoup_capture::release_wgc_pools();
             }
         }
-        if open_editor {
-            open_editor_with_capture(bmp, cursor_obj, cx);
-        } else {
-            // Persist silently into Library even when `Preview in Editor` is OFF, then restore Capture Window
-            let mut silent_state = EditorShellState::default();
-            silent_state.load_captured_bitmap(bmp, cursor_obj);
-            if let Some(&first_hwnd) = hidden_for_deliver.first() {
-                let _ = snagsoup_ui_huds::restore_and_focus_hwnd(first_hwnd);
-            }
-        }
-        // Release WGC capture rings + shared WGC D3D11 device immediately once capture is delivered
-        // so all monitors' frame pools don't stay pinned while editing.
-        snagsoup_capture::release_wgc_pools();
     };
 
     if preset.selection_mode == SelectionMode::FullScreen && !start_in_video_mode {
@@ -1211,14 +1355,20 @@ fn run_preset_immediate(
                 frozen.frame.height as f64,
             );
             let (bmp, cursor_obj) = crop_frozen_screen(&frozen, rect, include_cursor);
-            deliver(bmp, cursor_obj, cx);
+            deliver(
+                bmp,
+                cursor_obj,
+                Vec::new(),
+                QuickCaptureOutcome::OpenInEditor,
+                cx,
+            );
         } else {
             for &hwnd in &hidden_for_err {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
             }
         }
     } else {
-        open_selection_overlay_window_full(
+        open_selection_overlay_window_with_quick_actions(
             cx,
             include_cursor,
             start_in_video_mode,
@@ -1354,10 +1504,10 @@ mod tests {
 
     #[test]
     fn app_title_and_titlebar_options_format() {
-        assert_eq!(APP_VERSION_FULL, "1.4.2.9");
-        assert_eq!(APP_TITLE, "SnagSoup v1.4.2.9");
+        assert_eq!(APP_VERSION_FULL, "1.4.3.0");
+        assert_eq!(APP_TITLE, "SnagSoup v1.4.3.0");
         let tb = default_titlebar_options();
         assert!(!tb.appears_transparent);
-        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.2.9"));
+        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.3.0"));
     }
 }

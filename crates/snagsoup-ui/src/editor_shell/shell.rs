@@ -19,11 +19,11 @@ use snagsoup_canvas::{
     CutOutOrientation, DocumentSession, HistoryCommand, PixelRect, SceneCompositor, TiledBitmap,
     downscale_rgba_bilinear, hit_test_object,
 };
+use snagsoup_cv_ocr::MagicWandMode;
 use snagsoup_library_export::{
     LibraryDb, LibraryItem, MediaType, PdfPageSize, RasterExportFormat, export_pdf_bytes,
     export_raster_bytes, export_svg_string,
 };
-use snagsoup_cv_ocr::MagicWandMode;
 use snagsoup_model::{
     CaptureObject, ColorRgba, EffectConfig, PointF, RectF, SnagTemplate, SnagxArchive, SnagxIndex,
     SnagxMetadata, SnagxPage, SnagxPageEntry, ToolMode,
@@ -191,27 +191,132 @@ pub struct ToolToolbarEntry {
 /// Default ordered list of all 21 Snagit 2022 tools (`Selection` placed right near the front).
 pub fn default_all_21_tools() -> Vec<ToolToolbarEntry> {
     vec![
-        ToolToolbarEntry { mode: ToolMode::Move, icon: SnagIcon::Move, label: "Move", shortcut: Some("V") },
-        ToolToolbarEntry { mode: ToolMode::Selection, icon: SnagIcon::Selection, label: "Selection", shortcut: Some("M") },
-        ToolToolbarEntry { mode: ToolMode::Arrow, icon: SnagIcon::Arrow, label: "Arrow", shortcut: Some("A") },
-        ToolToolbarEntry { mode: ToolMode::Text, icon: SnagIcon::Text, label: "Text", shortcut: Some("T") },
-        ToolToolbarEntry { mode: ToolMode::Callout, icon: SnagIcon::Callout, label: "Callout", shortcut: Some("C") },
-        ToolToolbarEntry { mode: ToolMode::Shape, icon: SnagIcon::Shape, label: "Shape", shortcut: Some("S") },
-        ToolToolbarEntry { mode: ToolMode::Stamp, icon: SnagIcon::Stamp, label: "Stamp", shortcut: None },
-        ToolToolbarEntry { mode: ToolMode::Fill, icon: SnagIcon::Fill, label: "Fill", shortcut: Some("F") },
-        ToolToolbarEntry { mode: ToolMode::Blur, icon: SnagIcon::Blur, label: "Blur", shortcut: Some("B") },
-        ToolToolbarEntry { mode: ToolMode::Crop, icon: SnagIcon::Crop, label: "Crop", shortcut: Some("K") },
-        ToolToolbarEntry { mode: ToolMode::Step, icon: SnagIcon::Step, label: "Step", shortcut: Some("N") },
-        ToolToolbarEntry { mode: ToolMode::Pen, icon: SnagIcon::Pen, label: "Pen", shortcut: Some("P") },
-        ToolToolbarEntry { mode: ToolMode::Highlighter, icon: SnagIcon::Highlighter, label: "Highlighter", shortcut: Some("H") },
-        ToolToolbarEntry { mode: ToolMode::Line, icon: SnagIcon::Arrow, label: "Line", shortcut: Some("L") },
-        ToolToolbarEntry { mode: ToolMode::Eraser, icon: SnagIcon::Eraser, label: "Eraser", shortcut: Some("E") },
-        ToolToolbarEntry { mode: ToolMode::Magnify, icon: SnagIcon::Magnify, label: "Magnify", shortcut: None },
-        ToolToolbarEntry { mode: ToolMode::CutOut, icon: SnagIcon::Crop, label: "Cut Out", shortcut: None },
-        ToolToolbarEntry { mode: ToolMode::Simplify, icon: SnagIcon::Effects, label: "Simplify", shortcut: None },
-        ToolToolbarEntry { mode: ToolMode::SmartMove, icon: SnagIcon::Move, label: "Smart Move", shortcut: None },
-        ToolToolbarEntry { mode: ToolMode::MagicWand, icon: SnagIcon::Effects, label: "Magic Wand", shortcut: None },
-        ToolToolbarEntry { mode: ToolMode::Eyedropper, icon: SnagIcon::Pipette, label: "Eyedropper", shortcut: Some("I") },
+        ToolToolbarEntry {
+            mode: ToolMode::Move,
+            icon: SnagIcon::Move,
+            label: "Move",
+            shortcut: Some("V"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Selection,
+            icon: SnagIcon::Selection,
+            label: "Selection",
+            shortcut: Some("M"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Arrow,
+            icon: SnagIcon::Arrow,
+            label: "Arrow",
+            shortcut: Some("A"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Text,
+            icon: SnagIcon::Text,
+            label: "Text",
+            shortcut: Some("T"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Callout,
+            icon: SnagIcon::Callout,
+            label: "Callout",
+            shortcut: Some("C"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Shape,
+            icon: SnagIcon::Shape,
+            label: "Shape",
+            shortcut: Some("S"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Stamp,
+            icon: SnagIcon::Stamp,
+            label: "Stamp",
+            shortcut: None,
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Fill,
+            icon: SnagIcon::Fill,
+            label: "Fill",
+            shortcut: Some("F"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Blur,
+            icon: SnagIcon::Blur,
+            label: "Blur",
+            shortcut: Some("B"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Crop,
+            icon: SnagIcon::Crop,
+            label: "Crop",
+            shortcut: Some("K"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Step,
+            icon: SnagIcon::Step,
+            label: "Step",
+            shortcut: Some("N"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Pen,
+            icon: SnagIcon::Pen,
+            label: "Pen",
+            shortcut: Some("P"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Highlighter,
+            icon: SnagIcon::Highlighter,
+            label: "Highlighter",
+            shortcut: Some("H"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Line,
+            icon: SnagIcon::Arrow,
+            label: "Line",
+            shortcut: Some("L"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Eraser,
+            icon: SnagIcon::Eraser,
+            label: "Eraser",
+            shortcut: Some("E"),
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Magnify,
+            icon: SnagIcon::Magnify,
+            label: "Magnify",
+            shortcut: None,
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::CutOut,
+            icon: SnagIcon::Crop,
+            label: "Cut Out",
+            shortcut: None,
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Simplify,
+            icon: SnagIcon::Effects,
+            label: "Simplify",
+            shortcut: None,
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::SmartMove,
+            icon: SnagIcon::Move,
+            label: "Smart Move",
+            shortcut: None,
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::MagicWand,
+            icon: SnagIcon::Effects,
+            label: "Magic Wand",
+            shortcut: None,
+        },
+        ToolToolbarEntry {
+            mode: ToolMode::Eyedropper,
+            icon: SnagIcon::Pipette,
+            label: "Eyedropper",
+            shortcut: Some("I"),
+        },
     ]
 }
 
@@ -581,11 +686,13 @@ impl EditorShellState {
             }
             ToolMode::Move | ToolMode::SmartMove => {
                 self.status_message =
-                    "Move: drag image to pan, drag annotations to move, or toggle Smart Move ON".into();
+                    "Move: drag image to pan, drag annotations to move, or toggle Smart Move ON"
+                        .into();
             }
             ToolMode::Simplify => {
                 self.status_message =
-                    "Simplify: toggle Auto-Simplify in Properties or drag on canvas to cover areas".into();
+                    "Simplify: toggle Auto-Simplify in Properties or drag on canvas to cover areas"
+                        .into();
             }
             _ => {}
         }
@@ -669,7 +776,10 @@ impl EditorShellState {
                 self.inline_text.style.font_size_pt = Some(self.font_size);
                 self.inline_text.sync_to_object(&mut obj);
                 self.session.set_object_unrecorded(idx, obj.clone());
-                if matches!(self.editing_text_baseline, Some(TextEditBaseline::NewObject)) {
+                if matches!(
+                    self.editing_text_baseline,
+                    Some(TextEditBaseline::NewObject)
+                ) {
                     let _ = self.session.history.update_top_added_object(idx, obj);
                 }
             }
@@ -700,13 +810,7 @@ impl EditorShellState {
 
     /// Begin an interactive left-mouse gesture on the Editor Canvas (`local_x`, `local_y` relative to canvas well).
     /// All multi-frame drag gestures mutate live preview state unrecorded and commit **1** atomic Undo entry on [`Self::pointer_up`].
-    pub fn pointer_down(
-        &mut self,
-        local_x: f32,
-        local_y: f32,
-        shift: bool,
-        click_count: usize,
-    ) {
+    pub fn pointer_down(&mut self, local_x: f32, local_y: f32, shift: bool, click_count: usize) {
         let canvas_pt = self.viewport.screen_to_canvas(local_x, local_y);
         let color = self.selected_color_rgba();
         let sw = self.stroke_width as f64;
@@ -1122,9 +1226,9 @@ impl EditorShellState {
                 before_bitmap,
                 mut points,
             } => {
-                let moved_enough = points
-                    .last()
-                    .map_or(true, |prev| (canvas_pt.x - prev.x).hypot(canvas_pt.y - prev.y) >= 0.5);
+                let moved_enough = points.last().map_or(true, |prev| {
+                    (canvas_pt.x - prev.x).hypot(canvas_pt.y - prev.y) >= 0.5
+                });
                 if moved_enough {
                     points.push(canvas_pt);
                     let _ = self.raster.preview_eraser_stroke_from_base(
@@ -1202,9 +1306,10 @@ impl EditorShellState {
             match drag {
                 CanvasDragOp::CreateObject { obj_idx, .. } => {
                     if let Some(object) = self.session.page.capture_objects.get(obj_idx).cloned() {
-                        self.session
-                            .history
-                            .push(HistoryCommand::AddObject { index: obj_idx, object });
+                        self.session.history.push(HistoryCommand::AddObject {
+                            index: obj_idx,
+                            object,
+                        });
                     }
                 }
                 CanvasDragOp::MoveObject {
@@ -1388,8 +1493,12 @@ impl EditorShellState {
         let ch = self.session.bitmap.height().max(1);
         let x = (rect.x.round().max(0.0) as u32).min(cw.saturating_sub(1));
         let y = (rect.y.round().max(0.0) as u32).min(ch.saturating_sub(1));
-        let w = (rect.width.round().max(1.0) as u32).min(cw.saturating_sub(x)).max(1);
-        let h = (rect.height.round().max(1.0) as u32).min(ch.saturating_sub(y)).max(1);
+        let w = (rect.width.round().max(1.0) as u32)
+            .min(cw.saturating_sub(x))
+            .max(1);
+        let h = (rect.height.round().max(1.0) as u32)
+            .min(ch.saturating_sub(y))
+            .max(1);
 
         self.raster.crop.rect = PixelRect::new(x, y, w, h);
         if self.raster.apply_crop(&mut self.session) {
@@ -1417,8 +1526,12 @@ impl EditorShellState {
         let ch = self.session.bitmap.height();
         let x = (sel.x.round().max(0.0) as u32).min(cw.saturating_sub(1));
         let y = (sel.y.round().max(0.0) as u32).min(ch.saturating_sub(1));
-        let w = (sel.width.round().max(1.0) as u32).min(cw.saturating_sub(x)).max(1);
-        let h = (sel.height.round().max(1.0) as u32).min(ch.saturating_sub(y)).max(1);
+        let w = (sel.width.round().max(1.0) as u32)
+            .min(cw.saturating_sub(x))
+            .max(1);
+        let h = (sel.height.round().max(1.0) as u32)
+            .min(ch.saturating_sub(y))
+            .max(1);
         let pr = PixelRect::new(x, y, w, h);
         self.session.mutate_raster_region(pr, |_, _, px| {
             *px = [255, 255, 255, 255];
@@ -1437,8 +1550,12 @@ impl EditorShellState {
             .map_err(|e| format!("flatten failed: {e}"))?;
         let x = (sel.x.round().max(0.0) as u32).min(fw.saturating_sub(1));
         let y = (sel.y.round().max(0.0) as u32).min(fh.saturating_sub(1));
-        let w = (sel.width.round().max(1.0) as u32).min(fw.saturating_sub(x)).max(1);
-        let h = (sel.height.round().max(1.0) as u32).min(fh.saturating_sub(y)).max(1);
+        let w = (sel.width.round().max(1.0) as u32)
+            .min(fw.saturating_sub(x))
+            .max(1);
+        let h = (sel.height.round().max(1.0) as u32)
+            .min(fh.saturating_sub(y))
+            .max(1);
         let mut sub = vec![0u8; (w as usize) * (h as usize) * 4];
         for row in 0..h as usize {
             let s_off = ((y as usize + row) * fw as usize + x as usize) * 4;
@@ -1485,7 +1602,8 @@ impl EditorShellState {
     /// for the same file path, removing any synthetic `"untitled-1"` placeholder once real files exist.
     pub fn upsert_recent_capture(&mut self, item: RecentCaptureItem, move_to_front: bool) {
         if item.path.is_some() {
-            self.recent_captures.retain(|existing| existing.path.is_some());
+            self.recent_captures
+                .retain(|existing| existing.path.is_some());
         }
         if let Some(pos) = self.recent_captures.iter().position(|x| x.id == item.id) {
             self.recent_captures[pos].title = item.title;
@@ -1523,7 +1641,10 @@ impl EditorShellState {
                 if !ext.eq_ignore_ascii_case("snagx") && !ext.eq_ignore_ascii_case("mp4") {
                     return None;
                 }
-                let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
+                let mtime = e
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(UNIX_EPOCH);
                 Some((mtime, p))
             })
             .collect();
@@ -1558,7 +1679,10 @@ impl EditorShellState {
             TiledBitmap::new_filled(
                 w,
                 h,
-                first.page.capture_background_color.unwrap_or(ColorRgba::WHITE),
+                first
+                    .page
+                    .capture_background_color
+                    .unwrap_or(ColorRgba::WHITE),
             )
         };
 
@@ -1721,17 +1845,25 @@ impl EditorShellState {
     /// Load a freshly captured bitmap + optional movable cursor into the Editor session
     /// instantaneously (`< 1ms` on the UI thread), prepend to the Recent Captures Tray,
     /// and asynchronously persist `.snagx` + `LibraryDb` index on a background thread.
-    pub fn load_captured_bitmap(
+    pub fn load_captured_bitmap(&mut self, bmp: TiledBitmap, cursor_obj: Option<CaptureObject>) {
+        self.load_captured_bitmap_with_objects(bmp, cursor_obj, Vec::new());
+    }
+
+    /// Load a freshly captured bitmap + optional cursor + quick-edit annotations into the Editor
+    /// session, prepend to the Recent Captures Tray, and asynchronously persist `.snagx` + `LibraryDb`.
+    pub fn load_captured_bitmap_with_objects(
         &mut self,
         bmp: TiledBitmap,
         cursor_obj: Option<CaptureObject>,
+        extra_objects: Vec<CaptureObject>,
     ) {
         let w = bmp.width();
         let h = bmp.height();
-        let mut objects = Vec::new();
+        let mut objects = Vec::with_capacity(extra_objects.len() + 1);
         if let Some(cursor) = cursor_obj {
             objects.push(cursor);
         }
+        objects.extend(extra_objects);
         let page = SnagxPage {
             capture_canvas_width: Some(w as f64),
             capture_canvas_height: Some(h as f64),
@@ -1841,7 +1973,9 @@ impl EditorShellState {
         self.workspace_view = WorkspaceView::Editor;
         self.status_message = format!(
             "Opened video {} ({}×{}, {:.1}s)",
-            path.file_name().and_then(|n| n.to_str()).unwrap_or("video.mp4"),
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("video.mp4"),
             meta.width,
             meta.height,
             meta.duration_ms as f64 / 1000.0
@@ -1996,8 +2130,9 @@ impl EditorShellState {
                 .map_err(|e| e.to_string())?,
             "jpg" => export_raster_bytes(w, h, &rgba, RasterExportFormat::Jpeg { quality: 90 })
                 .map_err(|e| e.to_string())?,
-            "pdf" => export_pdf_bytes(&[(w, h, rgba)], PdfPageSize::A4)
-                .map_err(|e| e.to_string())?,
+            "pdf" => {
+                export_pdf_bytes(&[(w, h, rgba)], PdfPageSize::A4).map_err(|e| e.to_string())?
+            }
             "svg" => export_svg_string(&self.session.page, Some(&self.session.bitmap))
                 .map_err(|e| e.to_string())?
                 .into_bytes(),
@@ -2114,7 +2249,10 @@ impl EntityInputHandler for EditorShellView {
             .chars()
             .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
             .collect();
-        if filtered.is_empty() && range_utf16.is_none() && self.state.inline_text.marked_range.is_none() {
+        if filtered.is_empty()
+            && range_utf16.is_none()
+            && self.state.inline_text.marked_range.is_none()
+        {
             return;
         }
         self.state
@@ -2364,17 +2502,12 @@ impl EditorShellView {
                                         .is_some_and(|p| normalize_capture_id(p) == norm_dp)
                             })
                         });
-                        if ed
-                            .state
-                            .active_path
-                            .as_ref()
-                            .is_some_and(|ap| {
-                                let norm_ap = normalize_capture_id(ap);
-                                deleted_paths
-                                    .iter()
-                                    .any(|dp| normalize_capture_id(Path::new(dp)) == norm_ap)
-                            })
-                        {
+                        if ed.state.active_path.as_ref().is_some_and(|ap| {
+                            let norm_ap = normalize_capture_id(ap);
+                            deleted_paths
+                                .iter()
+                                .any(|dp| normalize_capture_id(Path::new(dp)) == norm_ap)
+                        }) {
                             ed.state.active_path = None;
                         }
                         cx.notify();
@@ -2457,10 +2590,11 @@ impl EditorShellView {
         }
 
         self.state.grab_edit_text.cancel_running_job();
-        let (rw, rh, rgba, scope) = super::smart_cv_ui::GrabEditTextUiState::prepare_grab_text_buffer(
-            &self.state.session,
-            self.state.active_selection_rect,
-        );
+        let (rw, rh, rgba, scope) =
+            super::smart_cv_ui::GrabEditTextUiState::prepare_grab_text_buffer(
+                &self.state.session,
+                self.state.active_selection_rect,
+            );
 
         let job_id = self.state.grab_edit_text.active_job_id.wrapping_add(1);
         let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -3285,8 +3419,10 @@ impl EditorShellView {
                     Button::new("eff-spot-center", "Reset Center Box")
                         .variant(ButtonVariant::Secondary)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let (bw, bh) =
-                                this.state.effects_gallery.base_dimensions(&this.state.session);
+                            let (bw, bh) = this
+                                .state
+                                .effects_gallery
+                                .base_dimensions(&this.state.session);
                             let sw = ((bw as f64) * 0.50).max(24.0).round();
                             let sh = ((bh as f64) * 0.50).max(24.0).round();
                             let sx = (((bw as f64) - sw) * 0.5).max(0.0).round();
@@ -3841,11 +3977,23 @@ impl Render for EditorShellView {
         } else {
             0.0
         };
-        let tray_h: f32 = if self.state.show_recent_tray { 84.0 } else { 0.0 };
+        let tray_h: f32 = if self.state.show_recent_tray {
+            84.0
+        } else {
+            0.0
+        };
         let est_cw = (viewport_w - side_w).max(160.0);
         let est_ch = (viewport_h - 46.0 - tray_h - 32.0).max(160.0);
-        self.state.viewport.viewport_w = if measured_cw > 64.0 { measured_cw } else { est_cw };
-        self.state.viewport.viewport_h = if measured_ch > 64.0 { measured_ch } else { est_ch };
+        self.state.viewport.viewport_w = if measured_cw > 64.0 {
+            measured_cw
+        } else {
+            est_cw
+        };
+        self.state.viewport.viewport_h = if measured_ch > 64.0 {
+            measured_ch
+        } else {
+            est_ch
+        };
 
         let can_undo = self.state.session.history.can_undo();
         let can_redo = self.state.session.history.can_redo();
@@ -3908,7 +4056,9 @@ impl Render for EditorShellView {
             .w_full()
             .gap(px(4.0))
             .child(more_col_left)
-            .when(overflow_tools.len() > mid_idx, |el| el.child(more_col_right));
+            .when(overflow_tools.len() > mid_idx, |el| {
+                el.child(more_col_right)
+            });
 
         let theme_icon = match theme.mode {
             ThemeMode::Light => SnagIcon::Moon,
@@ -3925,7 +4075,9 @@ impl Render for EditorShellView {
                 self.state.pending_fit_canvas = false;
             }
             let vp = self.state.viewport.clone();
-            self.state.gpu_cache.sync_from_session(&mut self.state.session, &vp);
+            self.state
+                .gpu_cache
+                .sync_from_session(&mut self.state.session, &vp);
             self.state.gpu_cache.flush_retired_images(window);
         }
 
@@ -4001,7 +4153,10 @@ impl Render for EditorShellView {
                     .child(
                         Button::new("ed-save", "Save")
                             .variant(ButtonVariant::Secondary)
-                            .tooltip("Save .snagx", Some("Save to Library & Captures folder".into()))
+                            .tooltip(
+                                "Save .snagx",
+                                Some("Save to Library & Captures folder".into()),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 match this.state.quick_save() {
                                     Ok(_) => {
@@ -4111,13 +4266,13 @@ impl Render for EditorShellView {
                                 "Grab Text"
                             },
                         )
-                            .disabled(self.state.grab_edit_text.is_running)
-                            .variant(ButtonVariant::Secondary)
-                            .tooltip("OCR Grab Text", Some("Extract text to Clipboard".into()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_grab_text_async(cx);
-                                cx.notify();
-                            })),
+                        .disabled(self.state.grab_edit_text.is_running)
+                        .variant(ButtonVariant::Secondary)
+                        .tooltip("OCR Grab Text", Some("Extract text to Clipboard".into()))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.start_grab_text_async(cx);
+                            cx.notify();
+                        })),
                     )
                     .child(
                         Button::new(
@@ -4235,11 +4390,8 @@ impl Render for EditorShellView {
                         ) {
                             this.state.applied_effects_count =
                                 this.state.effects_gallery.active_count();
-                            this.state.status_message = format!(
-                                "{}: {}",
-                                lbl,
-                                if now_on { "ON" } else { "OFF" }
-                            );
+                            this.state.status_message =
+                                format!("{}: {}", lbl, if now_on { "ON" } else { "OFF" });
                         }
                         cx.notify();
                     }))
@@ -4304,11 +4456,11 @@ impl Render for EditorShellView {
                         };
                     } else if !cur_entry_on {
                         // 1st click: turn ON & expand parameter controls!
-                        if this
-                            .state
-                            .effects_gallery
-                            .toggle_effect(&mut this.state.session, idx, sel_hint)
-                            == Some(true)
+                        if this.state.effects_gallery.toggle_effect(
+                            &mut this.state.session,
+                            idx,
+                            sel_hint,
+                        ) == Some(true)
                         {
                             this.state.applied_effects_count =
                                 this.state.effects_gallery.active_count();
@@ -4316,11 +4468,11 @@ impl Render for EditorShellView {
                         }
                     } else if already_selected {
                         // 2nd click on active row: turn OFF cleanly!
-                        if this
-                            .state
-                            .effects_gallery
-                            .toggle_effect(&mut this.state.session, idx, sel_hint)
-                            == Some(false)
+                        if this.state.effects_gallery.toggle_effect(
+                            &mut this.state.session,
+                            idx,
+                            sel_hint,
+                        ) == Some(false)
                         {
                             this.state.applied_effects_count =
                                 this.state.effects_gallery.active_count();
@@ -5378,11 +5530,7 @@ impl Render for EditorShellView {
             });
 
         // Bottom Recent Captures Tray (Snagit-style visual image/video thumbnails)
-        let active_norm_id = self
-            .state
-            .active_path
-            .as_deref()
-            .map(normalize_capture_id);
+        let active_norm_id = self.state.active_path.as_deref().map(normalize_capture_id);
         let thumb_well_bg = if theme.mode == ThemeMode::Dark {
             gpui::Hsla::from(rgb(0x111827))
         } else {
@@ -5672,29 +5820,28 @@ impl Render for EditorShellView {
             );
             Some((r, self.state.inline_text.content.clone()))
         });
-        let smart_move_boxes = if matches!(
-            self.state.active_tool,
-            ToolMode::Move | ToolMode::SmartMove
-        ) && self.state.smart_move.enabled
-        {
-            self.state
-                .smart_move
-                .detected
-                .iter()
-                .enumerate()
-                .map(|(i, el)| {
-                    let r = RectF::new(
-                        el.bounds.x as f64,
-                        el.bounds.y as f64,
-                        el.bounds.width as f64,
-                        el.bounds.height as f64,
-                    );
-                    (r, self.state.smart_move.hovered_idx == Some(i))
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let smart_move_boxes =
+            if matches!(self.state.active_tool, ToolMode::Move | ToolMode::SmartMove)
+                && self.state.smart_move.enabled
+            {
+                self.state
+                    .smart_move
+                    .detected
+                    .iter()
+                    .enumerate()
+                    .map(|(i, el)| {
+                        let r = RectF::new(
+                            el.bounds.x as f64,
+                            el.bounds.y as f64,
+                            el.bounds.width as f64,
+                            el.bounds.height as f64,
+                        );
+                        (r, self.state.smart_move.hovered_idx == Some(i))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
         let overlays = CanvasInteractiveOverlays {
             active_region_drag,
             active_selection_rect: self.state.active_selection_rect,
@@ -5705,7 +5852,9 @@ impl Render for EditorShellView {
         };
         let pending_crop_for_bar = self.state.pending_crop_rect;
 
-        if self.state.workspace_view != WorkspaceView::Editor || self.state.video_player.path.is_some() {
+        if self.state.workspace_view != WorkspaceView::Editor
+            || self.state.video_player.path.is_some()
+        {
             if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                 snagsoup_win_platform::cursor::sync_hwnd_canvas_cursor(hwnd, None, None);
             }
@@ -7334,9 +7483,11 @@ mod tests {
         assert!(st.active_path.is_none());
 
         // 2. Paint a known pixel & test Eyedropper button + Undo/Redo buttons
-        st.session.bitmap.mutate_region(PixelRect::new(10, 10, 4, 4), |_, _, px| {
-            *px = [0x12, 0xAB, 0xEF, 0xFF];
-        });
+        st.session
+            .bitmap
+            .mutate_region(PixelRect::new(10, 10, 4, 4), |_, _, px| {
+                *px = [0x12, 0xAB, 0xEF, 0xFF];
+            });
         assert_eq!(st.pick_canvas_color(11, 11), Some(0x12ABEF));
         assert_eq!(st.selected_color, 0x12ABEF);
 
@@ -7456,13 +7607,18 @@ mod tests {
             st.session.add_object(obj);
         }
         let comp = SceneCompositor::new(&st.session.page, Some(&st.session.bitmap));
-        let (fw, fh, rgba) = comp.flatten_to_rgba().expect("flatten with shapes & stamps");
+        let (fw, fh, rgba) = comp
+            .flatten_to_rgba()
+            .expect("flatten with shapes & stamps");
         assert_eq!((fw, fh), (1280, 720));
         assert_eq!(rgba.len(), 1280 * 720 * 4);
 
         // 3. Staged Crop requires explicit confirmation (`confirm_pending_crop`)
         st.select_tool(ToolMode::Crop);
-        assert!(st.pending_crop_rect.is_some(), "entering Crop initializes preview box");
+        assert!(
+            st.pending_crop_rect.is_some(),
+            "entering Crop initializes preview box"
+        );
         st.pending_crop_rect = Some(RectF::new(100.0, 80.0, 500.0, 320.0));
         // Canvas must STILL be 1280x720 before confirming!
         assert_eq!(
@@ -7626,9 +7782,16 @@ mod tests {
             st.pointer_move(100.0 + (i as f32) * 0.4, 100.0 + (i as f32) * 0.3); // slight click jitter (< 12px)
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 1, "1 Step placement must be 1 history step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            1,
+            "1 Step placement must be 1 history step"
+        );
         assert_eq!(st.session.page.capture_objects.len(), 1);
-        assert_eq!(st.session.page.capture_objects[0].step_value.as_deref(), Some("1"));
+        assert_eq!(
+            st.session.page.capture_objects[0].step_value.as_deref(),
+            Some("1")
+        );
         assert_eq!(st.gizmos_g1.step_counter.next_index, 2);
 
         // Place Step "2" with an intentional drag resize (25 mouse_move frames)
@@ -7637,8 +7800,15 @@ mod tests {
             st.pointer_move(220.0 + i as f32, 120.0);
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 2, "2nd Step drag must add only 1 history step");
-        assert_eq!(st.session.page.capture_objects[1].step_value.as_deref(), Some("2"));
+        assert_eq!(
+            st.session.history.undo_len(),
+            2,
+            "2nd Step drag must add only 1 history step"
+        );
+        assert_eq!(
+            st.session.page.capture_objects[1].step_value.as_deref(),
+            Some("2")
+        );
         assert_eq!(st.gizmos_g1.step_counter.next_index, 3);
 
         // Undo Step "2" -> single Ctrl+Z removes Step "2" AND rewinds Step counter back to 2!
@@ -7662,7 +7832,11 @@ mod tests {
             st.pointer_move(40.0 + (i as f32) * 4.0, 200.0 + (i as f32) * 3.0);
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 3, "Shape drag must be 1 history step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            3,
+            "Shape drag must be 1 history step"
+        );
 
         st.select_tool(ToolMode::Arrow);
         st.pointer_down(300.0, 200.0, false, 1);
@@ -7670,7 +7844,11 @@ mod tests {
             st.pointer_move(300.0 + (i as f32) * 5.0, 200.0 + (i as f32) * 2.0);
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 4, "Arrow drag must be 1 history step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            4,
+            "Arrow drag must be 1 history step"
+        );
 
         st.select_tool(ToolMode::Pen);
         st.pointer_down(50.0, 300.0, false, 1);
@@ -7678,20 +7856,32 @@ mod tests {
             st.pointer_move(50.0 + (i as f32) * 3.0, 300.0 + ((i % 5) as f32));
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 5, "30-point Pen stroke must be 1 history step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            5,
+            "30-point Pen stroke must be 1 history step"
+        );
 
         // 3. Move tool: click without moving -> 0 history steps; 15-frame drag -> 1 history step!
         st.select_tool(ToolMode::Move);
         st.pointer_down(100.0, 100.0, false, 1); // select Step "1"
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 5, "Click-to-select without drag must add 0 steps");
+        assert_eq!(
+            st.session.history.undo_len(),
+            5,
+            "Click-to-select without drag must add 0 steps"
+        );
 
         st.pointer_down(100.0, 100.0, false, 1);
         for i in 1..=15 {
             st.pointer_move(100.0 + (i as f32) * 2.0, 100.0 + (i as f32) * 2.0);
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 6, "Dragging object across 15 frames must add 1 step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            6,
+            "Dragging object across 15 frames must add 1 step"
+        );
 
         // 4. Text tool: place new Text + type 10 keystrokes + finish -> 1 single AddObject step!
         st.select_tool(ToolMode::Text);
@@ -7704,7 +7894,11 @@ mod tests {
             st.sync_active_text_to_session();
         }
         st.finish_text_editing();
-        assert_eq!(st.session.history.undo_len(), 7, "Typing into new Text box must coalesce into 1 step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            7,
+            "Typing into new Text box must coalesce into 1 step"
+        );
 
         // Re-edit existing Text box + type 3 chars + finish -> 1 single UpdateObject step!
         let txt_idx = st.session.page.capture_objects.len() - 1;
@@ -7715,7 +7909,11 @@ mod tests {
             st.sync_active_text_to_session();
         }
         st.finish_text_editing();
-        assert_eq!(st.session.history.undo_len(), 8, "Re-editing existing Text box must add 1 step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            8,
+            "Re-editing existing Text box must add 1 step"
+        );
 
         // 5. Eraser multi-point stroke -> 1 RasterSnapshot step
         st.select_tool(ToolMode::Eraser);
@@ -7724,20 +7922,38 @@ mod tests {
             st.pointer_move(10.0 + (i as f32) * 3.0, 10.0);
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 9, "Eraser stroke must add 1 step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            9,
+            "Eraser stroke must add 1 step"
+        );
 
         // 6. Auto-Simplify + Show Original + Clear -> 1 step for ON, 0 for Show Original, 1 for OFF
-        st.session.bitmap.mutate_region(PixelRect::new(420, 260, 120, 44), |_, _, px| {
-            *px = [37, 99, 235, 255];
-        });
+        st.session
+            .bitmap
+            .mutate_region(PixelRect::new(420, 260, 120, 44), |_, _, px| {
+                *px = [37, 99, 235, 255];
+            });
         let simp_n = st.simplify_ui.run_auto_simplify(&mut st.session);
         assert!(simp_n >= 1);
-        assert_eq!(st.session.history.undo_len(), 10, "Auto-Simplify generating N shapes must add 1 step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            10,
+            "Auto-Simplify generating N shapes must add 1 step"
+        );
         st.simplify_ui.set_show_original(true, &mut st.session);
         st.simplify_ui.set_show_original(false, &mut st.session);
-        assert_eq!(st.session.history.undo_len(), 10, "Show Original preview must add 0 history steps");
+        assert_eq!(
+            st.session.history.undo_len(),
+            10,
+            "Show Original preview must add 0 history steps"
+        );
         st.simplify_ui.clear_auto_simplify(&mut st.session);
-        assert_eq!(st.session.history.undo_len(), 11, "Clearing Auto-Simplify must add 1 step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            11,
+            "Clearing Auto-Simplify must add 1 step"
+        );
 
         // 7. Smart Move one-gesture lift + drag -> 1 atomic Batch step!
         st.select_tool(ToolMode::Move);
@@ -7748,13 +7964,20 @@ mod tests {
             st.pointer_move(450.0 + (i as f32) * 4.0, 280.0 + (i as f32) * 2.0);
         }
         st.pointer_up();
-        assert_eq!(st.session.history.undo_len(), 12, "Smart Move lift + drag must be 1 atomic step");
+        assert_eq!(
+            st.session.history.undo_len(),
+            12,
+            "Smart Move lift + drag must be 1 atomic step"
+        );
 
         // Single Undo of Smart Move restores original blue button pixel AND removes lifted Image object!
         let objs_before_undo = st.session.page.capture_objects.len();
         assert!(st.perform_undo());
         assert_eq!(st.session.page.capture_objects.len(), objs_before_undo - 1);
-        assert_eq!(st.session.bitmap.get_pixel(450, 280), Some([37, 99, 235, 255]));
+        assert_eq!(
+            st.session.bitmap.get_pixel(450, 280),
+            Some([37, 99, 235, 255])
+        );
     }
 
     #[test]
@@ -7839,11 +8062,20 @@ mod tests {
         let (hit_sx, hit_sy) = st.viewport.canvas_to_screen(PointF::new(150.0, 150.0));
         let pan_before = (st.viewport.pan_x, st.viewport.pan_y);
         st.pointer_down(hit_sx, hit_sy, false, 1);
-        assert!(matches!(st.active_drag, Some(CanvasDragOp::MoveObject { .. })));
+        assert!(matches!(
+            st.active_drag,
+            Some(CanvasDragOp::MoveObject { .. })
+        ));
         assert!(st.pointer_move(hit_sx + 40.0, hit_sy + 20.0));
         st.pointer_up();
         assert_eq!((st.viewport.pan_x, st.viewport.pan_y), pan_before);
-        assert!(st.session.page.capture_objects[obj_idx].start_point.unwrap().x > 120.0);
+        assert!(
+            st.session.page.capture_objects[obj_idx]
+                .start_point
+                .unwrap()
+                .x
+                > 120.0
+        );
 
         // 4. Interactive GPU zoom skips CPU `dirty_rebuilds` during motion, then bakes crisp viewport once settled
         let vp_init = st.viewport.clone();

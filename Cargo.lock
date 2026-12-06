@@ -2486,7 +2486,7 @@ dependencies = [
 
 [[package]]
 name = "snagsoup-app"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "snagsoup-media",
  "snagsoup-ui",
@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "snagsoup-canvas"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "base64",
  "fontdue",
@@ -2525,7 +2525,7 @@ dependencies = [
 
 [[package]]
 name = "snagsoup-cv-ocr"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "base64",
  "quick-xml",
@@ -2540,7 +2540,7 @@ dependencies = [
 
 [[package]]
 name = "snagsoup-library-export"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "base64",
  "chrono",
@@ -2572,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "snagsoup-model"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "base64",
  "serde",
@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "snagsoup-shellext"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "png 0.17.16",
  "snagsoup-model",
