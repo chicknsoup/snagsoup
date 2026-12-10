@@ -309,7 +309,16 @@ pub fn render_text_box(
                 let uy = base_y + (px_size * 0.12).round().max(1.0) as i32;
                 for dy in 0..thickness {
                     for px_x in x0..x1 {
-                        blend_pixel_premul(data, pw, ph, px_x, uy + dy, opts.color, 255, opts.opacity);
+                        blend_pixel_premul(
+                            data,
+                            pw,
+                            ph,
+                            px_x,
+                            uy + dy,
+                            opts.color,
+                            255,
+                            opts.opacity,
+                        );
                     }
                 }
             }
@@ -317,7 +326,16 @@ pub fn render_text_box(
                 let sy = base_y - (ascent * 0.35).round() as i32;
                 for dy in 0..thickness {
                     for px_x in x0..x1 {
-                        blend_pixel_premul(data, pw, ph, px_x, sy + dy, opts.color, 255, opts.opacity);
+                        blend_pixel_premul(
+                            data,
+                            pw,
+                            ph,
+                            px_x,
+                            sy + dy,
+                            opts.color,
+                            255,
+                            opts.opacity,
+                        );
                     }
                 }
             }
@@ -386,8 +404,12 @@ fn blend_pixel_premul(
     let sb = (color.b as f32) * sa;
 
     data[idx] = (sr + data[idx] as f32 * inv_sa).round().clamp(0.0, 255.0) as u8;
-    data[idx + 1] = (sg + data[idx + 1] as f32 * inv_sa).round().clamp(0.0, 255.0) as u8;
-    data[idx + 2] = (sb + data[idx + 2] as f32 * inv_sa).round().clamp(0.0, 255.0) as u8;
+    data[idx + 1] = (sg + data[idx + 1] as f32 * inv_sa)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    data[idx + 2] = (sb + data[idx + 2] as f32 * inv_sa)
+        .round()
+        .clamp(0.0, 255.0) as u8;
     data[idx + 3] = ((sa * 255.0) + data[idx + 3] as f32 * inv_sa)
         .round()
         .clamp(0.0, 255.0) as u8;

@@ -148,12 +148,13 @@ pub(crate) fn open_rgb32_reader(
     })?;
 
     let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
-    let native_type: IMFMediaType = unsafe { reader.GetNativeMediaType(stream, 0) }.map_err(|e| {
-        MediaError::MediaFoundation {
-            api: "GetNativeMediaType",
-            hresult: e.code().0,
-        }
-    })?;
+    let native_type: IMFMediaType =
+        unsafe { reader.GetNativeMediaType(stream, 0) }.map_err(|e| {
+            MediaError::MediaFoundation {
+                api: "GetNativeMediaType",
+                hresult: e.code().0,
+            }
+        })?;
     let frame_size = unsafe { native_type.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
     let (native_w, native_h) = unpack_u64(frame_size);
     let (disp_w, disp_h) = read_display_aperture(&native_type).unwrap_or((native_w, native_h));
@@ -274,11 +275,8 @@ impl Mp4StreamDecoder {
             })?;
 
             if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32) != 0 {
-                self.layout = query_rgb32_layout(
-                    &self.reader,
-                    stream,
-                    (self.meta.width, self.meta.height),
-                );
+                self.layout =
+                    query_rgb32_layout(&self.reader, stream, (self.meta.width, self.meta.height));
             }
             if (flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
                 return Ok(None);
@@ -396,12 +394,11 @@ pub(crate) fn sample_rgb32_to_rgba(
 
     // Fallback Path 2: 1D `IMFMediaBuffer::Lock` using `MF_MT_DEFAULT_STRIDE` (or inferred stride
     // `cur_len / buf_h`) row-by-row — NEVER flat `copy_from_slice` when row pitch > `disp_w * 4`!
-    let buffer = unsafe { sample.ConvertToContiguousBuffer() }.map_err(|e| {
-        MediaError::MediaFoundation {
+    let buffer =
+        unsafe { sample.ConvertToContiguousBuffer() }.map_err(|e| MediaError::MediaFoundation {
             api: "IMFSample::ConvertToContiguousBuffer",
             hresult: e.code().0,
-        }
-    })?;
+        })?;
     let mut ptr: *mut u8 = std::ptr::null_mut();
     let mut cur_len = 0u32;
     unsafe { buffer.Lock(&mut ptr, None, Some(&mut cur_len)) }.map_err(|e| {
@@ -466,8 +463,10 @@ mod tests {
         // Exact user bug dimensions: 652 × 422 (652 % 16 == 12, 422 % 16 == 6)!
         let w = 652u32;
         let h = 422u32;
-        let out_mp4 =
-            std::env::temp_dir().join(format!("snagsoup_stride_652x422_{}.mp4", std::process::id()));
+        let out_mp4 = std::env::temp_dir().join(format!(
+            "snagsoup_stride_652x422_{}.mp4",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&out_mp4);
 
         let mut cfg = Mp4RecorderConfig::new(&out_mp4, w, h);

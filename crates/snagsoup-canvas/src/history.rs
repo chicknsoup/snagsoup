@@ -201,7 +201,11 @@ impl CommandHistory {
     }
 
     /// Computes ONLY the incremental tile bytes held by history beyond `base` (the initial bitmap).
-    pub fn incremental_tile_bytes_beyond(&self, base: &TiledBitmap, current: &TiledBitmap) -> usize {
+    pub fn incremental_tile_bytes_beyond(
+        &self,
+        base: &TiledBitmap,
+        current: &TiledBitmap,
+    ) -> usize {
         let mut base_ptrs = HashSet::new();
         base.collect_unique_tile_ptrs(&mut base_ptrs);
 
@@ -245,8 +249,10 @@ impl DocumentSession {
     pub fn add_object(&mut self, object: CaptureObject) -> usize {
         let index = self.page.capture_objects.len();
         self.page.capture_objects.push(object.clone());
-        self.history.push(HistoryCommand::AddObject { index, object });
-        self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+        self.history
+            .push(HistoryCommand::AddObject { index, object });
+        self.dirty
+            .mark_all(self.bitmap.width(), self.bitmap.height());
         index
     }
 
@@ -255,7 +261,8 @@ impl DocumentSession {
     pub fn add_object_unrecorded(&mut self, object: CaptureObject) -> usize {
         let index = self.page.capture_objects.len();
         self.page.capture_objects.push(object);
-        self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+        self.dirty
+            .mark_all(self.bitmap.width(), self.bitmap.height());
         index
     }
 
@@ -266,7 +273,8 @@ impl DocumentSession {
             return false;
         };
         *slot = object;
-        self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+        self.dirty
+            .mark_all(self.bitmap.width(), self.bitmap.height());
         true
     }
 
@@ -276,7 +284,8 @@ impl DocumentSession {
             return None;
         }
         let obj = self.page.capture_objects.remove(index);
-        self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+        self.dirty
+            .mark_all(self.bitmap.width(), self.bitmap.height());
         Some(obj)
     }
 
@@ -323,7 +332,8 @@ impl DocumentSession {
             before,
             after,
         });
-        self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+        self.dirty
+            .mark_all(self.bitmap.width(), self.bitmap.height());
         true
     }
 
@@ -336,7 +346,8 @@ impl DocumentSession {
             index,
             object: object.clone(),
         });
-        self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+        self.dirty
+            .mark_all(self.bitmap.width(), self.bitmap.height());
         Some(object)
     }
 
@@ -347,8 +358,10 @@ impl DocumentSession {
         }
         let obj = self.page.capture_objects.remove(from);
         self.page.capture_objects.insert(to, obj);
-        self.history.push(HistoryCommand::ReorderObject { from, to });
-        self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+        self.history
+            .push(HistoryCommand::ReorderObject { from, to });
+        self.dirty
+            .mark_all(self.bitmap.width(), self.bitmap.height());
         true
     }
 
@@ -379,18 +392,21 @@ impl DocumentSession {
                 if *index < self.page.capture_objects.len() {
                     self.page.capture_objects.remove(*index);
                 }
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::UpdateObject { index, before, .. } => {
                 if let Some(slot) = self.page.capture_objects.get_mut(*index) {
                     *slot = before.clone();
                 }
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::DeleteObject { index, object } => {
                 let idx = (*index).min(self.page.capture_objects.len());
                 self.page.capture_objects.insert(idx, object.clone());
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::ReorderObject { from, to } => {
                 if *to < self.page.capture_objects.len() {
@@ -398,7 +414,8 @@ impl DocumentSession {
                     let idx = (*from).min(self.page.capture_objects.len());
                     self.page.capture_objects.insert(idx, obj);
                 }
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::RasterSnapshot {
                 before, dirty_rect, ..
@@ -415,7 +432,8 @@ impl DocumentSession {
                 self.page.capture_canvas_height = Some(before_bitmap.height() as f64);
                 self.bitmap = before_bitmap.clone();
                 self.page.capture_objects = before_objects.clone();
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::Batch(cmds) => {
                 for sub in cmds.iter().rev() {
@@ -430,19 +448,22 @@ impl DocumentSession {
             HistoryCommand::AddObject { index, object } => {
                 let idx = (*index).min(self.page.capture_objects.len());
                 self.page.capture_objects.insert(idx, object.clone());
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::UpdateObject { index, after, .. } => {
                 if let Some(slot) = self.page.capture_objects.get_mut(*index) {
                     *slot = after.clone();
                 }
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::DeleteObject { index, .. } => {
                 if *index < self.page.capture_objects.len() {
                     self.page.capture_objects.remove(*index);
                 }
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::ReorderObject { from, to } => {
                 if *from < self.page.capture_objects.len() {
@@ -450,7 +471,8 @@ impl DocumentSession {
                     let idx = (*to).min(self.page.capture_objects.len());
                     self.page.capture_objects.insert(idx, obj);
                 }
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::RasterSnapshot {
                 after, dirty_rect, ..
@@ -467,7 +489,8 @@ impl DocumentSession {
                 self.page.capture_canvas_height = Some(after_bitmap.height() as f64);
                 self.bitmap = after_bitmap.clone();
                 self.page.capture_objects = after_objects.clone();
-                self.dirty.mark_all(self.bitmap.width(), self.bitmap.height());
+                self.dirty
+                    .mark_all(self.bitmap.width(), self.bitmap.height());
             }
             HistoryCommand::Batch(cmds) => {
                 for sub in cmds {

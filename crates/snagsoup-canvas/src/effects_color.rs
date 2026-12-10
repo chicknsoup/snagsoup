@@ -236,8 +236,10 @@ pub fn apply_spotlight_and_magnify(
                 let off = x * 4;
                 if xf >= x0 && xf < x1 && yf >= y0 && yf < y1 {
                     if (mag - 1.0).abs() > 1e-3 {
-                        let sx = (cx + (xf - cx) / mag).round().clamp(0.0, (wu - 1) as f64) as usize;
-                        let sy = (cy + (yf - cy) / mag).round().clamp(0.0, (hu - 1) as f64) as usize;
+                        let sx =
+                            (cx + (xf - cx) / mag).round().clamp(0.0, (wu - 1) as f64) as usize;
+                        let sy =
+                            (cy + (yf - cy) / mag).round().clamp(0.0, (hu - 1) as f64) as usize;
                         let s_off = (sy * wu + sx) * 4;
                         row[off..off + 4].copy_from_slice(&orig[s_off..s_off + 4]);
                     }
@@ -283,8 +285,8 @@ pub(crate) fn box_blur_rgba_in_place(w: u32, h: u32, buf: &mut [u8], radius: usi
                     let new_x =
                         (x as isize + radius as isize + 1).clamp(0, (wu - 1) as isize) as usize;
                     for c in 0..4 {
-                        sum[c] = sum[c] + src_row[new_x * 4 + c] as u32
-                            - src_row[old_x * 4 + c] as u32;
+                        sum[c] =
+                            sum[c] + src_row[new_x * 4 + c] as u32 - src_row[old_x * 4 + c] as u32;
                     }
                 }
             });
@@ -304,8 +306,7 @@ pub(crate) fn box_blur_rgba_in_place(w: u32, h: u32, buf: &mut [u8], radius: usi
                     buf[dst + c] = (sum[c] / win) as u8;
                 }
                 let old_y = (y as isize - radius as isize).clamp(0, (hu - 1) as isize) as usize;
-                let new_y =
-                    (y as isize + radius as isize + 1).clamp(0, (hu - 1) as isize) as usize;
+                let new_y = (y as isize + radius as isize + 1).clamp(0, (hu - 1) as isize) as usize;
                 let old_off = (old_y * wu + x) * 4;
                 let new_off = (new_y * wu + x) * 4;
                 for c in 0..4 {

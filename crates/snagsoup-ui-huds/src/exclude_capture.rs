@@ -21,11 +21,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindow,
     IsWindowVisible, PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongW,
-    SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WS_BORDER, WS_CAPTION,
-    WS_DLGFRAME, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow,
+    SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE,
+    WM_CANCELMODE, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
 
 pub const WDA_NONE: u32 = 0x0000_0000;
@@ -93,12 +92,14 @@ pub fn force_foreground_overlay_hwnd(hwnd: isize) -> bool {
         // Only temporarily drop `WS_EX_TOOLWINDOW` when `prev_fg` is an immersive Windows Shell flyout
         // (`StartMenuExperienceHost` / `SearchHost`) so Shell light-dismisses it, then restore immediately.
         let cur_style = GetWindowLongW(w, GWL_STYLE) as u32;
-        let clean_style = (cur_style | WS_POPUP) & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
+        let clean_style =
+            (cur_style | WS_POPUP) & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
         if clean_style != cur_style {
             SetWindowLongW(w, GWL_STYLE, clean_style as i32);
         }
         let cur_ex = GetWindowLongW(w, GWL_EXSTYLE) as u32;
-        let mut target_ex = (cur_ex | WS_EX_TOPMOST) & !(WS_EX_NOACTIVATE | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME);
+        let mut target_ex =
+            (cur_ex | WS_EX_TOPMOST) & !(WS_EX_NOACTIVATE | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME);
         if prev_is_shell_flyout {
             target_ex &= !WS_EX_TOOLWINDOW;
         } else {
@@ -160,9 +161,20 @@ pub fn force_foreground_overlay_hwnd(hwnd: isize) -> bool {
         // `WS_EX_TOOLWINDOW` so AppBars never clamp the overlay.
         if prev_is_shell_flyout {
             let tray_cls: [u16; 14] = [
-                b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16, b'_' as u16,
-                b'T' as u16, b'r' as u16, b'a' as u16, b'y' as u16, b'W' as u16, b'n' as u16,
-                b'd' as u16, 0,
+                b'S' as u16,
+                b'h' as u16,
+                b'e' as u16,
+                b'l' as u16,
+                b'l' as u16,
+                b'_' as u16,
+                b'T' as u16,
+                b'r' as u16,
+                b'a' as u16,
+                b'y' as u16,
+                b'W' as u16,
+                b'n' as u16,
+                b'd' as u16,
+                0,
             ];
             let tray_hwnd = FindWindowW(tray_cls.as_ptr(), null());
             if !tray_hwnd.is_null() {
@@ -212,8 +224,8 @@ pub fn position_window_physical(
             // Strip any implicit caption/border styles so the overlay client area matches
             // `(x, y, w, h)` 1:1 with zero non-client inset, and keep `WS_EX_TOOLWINDOW`.
             let cur_style = GetWindowLongW(hwnd as HWND, GWL_STYLE) as u32;
-            let clean_style = (cur_style | WS_POPUP)
-                & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
+            let clean_style =
+                (cur_style | WS_POPUP) & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
             if clean_style != cur_style {
                 SetWindowLongW(hwnd as HWND, GWL_STYLE, clean_style as i32);
             }
@@ -412,11 +424,7 @@ pub fn query_hwnd_physical_rect_and_dpi(hwnd: isize) -> Option<(i32, i32, i32, i
 pub fn get_cursor_physical_pos() -> Option<(i32, i32)> {
     let mut pt = POINT { x: 0, y: 0 };
     let ok = unsafe { GetCursorPos(&mut pt) };
-    if ok != 0 {
-        Some((pt.x, pt.y))
-    } else {
-        None
-    }
+    if ok != 0 { Some((pt.x, pt.y)) } else { None }
 }
 
 /// Enable or disable capture exclusion (`WDA_EXCLUDEFROMCAPTURE`) on a top-level `HWND`.
@@ -504,9 +512,8 @@ mod tests {
                 .expect("GetWindowDisplayAffinity should succeed")
         );
 
-        let (left, top, width, height, dpi) =
-            query_hwnd_physical_rect_and_dpi(hwnd as isize)
-                .expect("query_hwnd_physical_rect_and_dpi should succeed on valid HWND");
+        let (left, top, width, height, dpi) = query_hwnd_physical_rect_and_dpi(hwnd as isize)
+            .expect("query_hwnd_physical_rect_and_dpi should succeed on valid HWND");
         assert_eq!((left, top, width, height), (0, 0, 100, 40));
         assert!(dpi >= 96);
         assert!(query_hwnd_physical_rect_and_dpi(0).is_none());
@@ -520,14 +527,30 @@ mod tests {
         // Verify `position_window_physical(..., topmost=true, activate=true)` preserves
         // `WS_EX_TOOLWINDOW | WS_EX_TOPMOST` and strips `WS_CAPTION | WS_EX_WINDOWEDGE` so
         // AppBars/menubars never push the fullscreen overlay below `rcWork.top`.
-        assert!(is_immersive_shell_flyout_class("Windows.UI.Core.CoreWindow"));
-        assert!(is_immersive_shell_flyout_class("XamlExplorerHostIslandWindow"));
+        assert!(is_immersive_shell_flyout_class(
+            "Windows.UI.Core.CoreWindow"
+        ));
+        assert!(is_immersive_shell_flyout_class(
+            "XamlExplorerHostIslandWindow"
+        ));
         assert!(!is_immersive_shell_flyout_class("Notepad"));
 
         unsafe {
-            SetWindowLongW(hwnd, GWL_EXSTYLE, (WS_EX_TOOLWINDOW | WS_EX_WINDOWEDGE) as i32);
+            SetWindowLongW(
+                hwnd,
+                GWL_EXSTYLE,
+                (WS_EX_TOOLWINDOW | WS_EX_WINDOWEDGE) as i32,
+            );
         }
-        assert!(position_window_physical(hwnd as isize, 10, 10, 120, 60, true, true));
+        assert!(position_window_physical(
+            hwnd as isize,
+            10,
+            10,
+            120,
+            60,
+            true,
+            true
+        ));
         let style_after = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32;
         let ex_after = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
         assert_ne!(

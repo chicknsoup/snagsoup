@@ -112,8 +112,14 @@ fn write_trans_unit(writer: &mut Writer<Cursor<Vec<u8>>>, id: &str, text: &str) 
     Ok(())
 }
 
-fn extract_translatable_object(obj: &CaptureObject, counter: &mut usize) -> Option<(String, String)> {
-    if !matches!(obj.tool_mode, Some(ToolMode::Text) | Some(ToolMode::Callout)) {
+fn extract_translatable_object(
+    obj: &CaptureObject,
+    counter: &mut usize,
+) -> Option<(String, String)> {
+    if !matches!(
+        obj.tool_mode,
+        Some(ToolMode::Text) | Some(ToolMode::Callout)
+    ) {
         return None;
     }
     let id = obj.object_id.clone().unwrap_or_else(|| {
@@ -226,7 +232,10 @@ fn apply_translation_to_object(
     counter: &mut usize,
     issues: &mut Vec<TranslationIssue>,
 ) {
-    if !matches!(obj.tool_mode, Some(ToolMode::Text) | Some(ToolMode::Callout)) {
+    if !matches!(
+        obj.tool_mode,
+        Some(ToolMode::Text) | Some(ToolMode::Callout)
+    ) {
         return;
     }
     let id = obj.object_id.clone().unwrap_or_else(|| {

@@ -64,12 +64,12 @@ impl ShareMenuView {
         };
 
         let receipt = match target {
-            ShareTargetKind::FileAutoSave => self
-                .auto_save
-                .share(&payload)
-                .map_err(|e| e.to_string())?,
+            ShareTargetKind::FileAutoSave => {
+                self.auto_save.share(&payload).map_err(|e| e.to_string())?
+            }
             ShareTargetKind::ClipboardPngAndDib => {
-                let img = RgbaImage::new(width, height, rgba.to_vec()).map_err(|e| e.to_string())?;
+                let img =
+                    RgbaImage::new(width, height, rgba.to_vec()).map_err(|e| e.to_string())?;
                 write_image_to_clipboard(&img).map_err(|e| e.to_string())?;
                 ShareReceipt {
                     destination: "Clipboard (PNG + DIB)".into(),
@@ -171,13 +171,16 @@ impl Render for ShareMenuView {
             .child(div().text_xs().child("• File Auto-Save"))
             .child(div().text_xs().child("• Copy to Clipboard (PNG + DIB)"))
             .child(div().text_xs().child("• System Printer"))
-            .child(div().text_xs().child("• Microsoft Word / PowerPoint / Excel"))
-            .child(div().text_xs().child("• Email (MAPI)"))
             .child(
                 div()
                     .text_xs()
-                    .child(format!("• External Programs ({})", self.external_programs.len())),
+                    .child("• Microsoft Word / PowerPoint / Excel"),
             )
+            .child(div().text_xs().child("• Email (MAPI)"))
+            .child(div().text_xs().child(format!(
+                "• External Programs ({})",
+                self.external_programs.len()
+            )))
             .child(
                 div()
                     .pt(px(6.0))

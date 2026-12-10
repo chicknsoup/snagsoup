@@ -83,7 +83,11 @@ mod tests {
         // 30 frames: 5 distinct + 20 identical middle frames + 5 distinct
         let mut frames = Vec::with_capacity(30);
         for i in 0..30u8 {
-            let val = if (5..25).contains(&i) { 128u8 } else { i.wrapping_mul(17) };
+            let val = if (5..25).contains(&i) {
+                128u8
+            } else {
+                i.wrapping_mul(17)
+            };
             let rgba = vec![val, 255 - val, (val / 2), 255].repeat(32 * 24);
             frames.push(GifFrameInput {
                 width: 32,
@@ -113,9 +117,17 @@ mod tests {
             batch.push(LibraryItem {
                 id: 0,
                 file_path: format!(r"C:\Captures\cap_{i:04}.snagx"),
-                media_type: if i % 10 == 0 { MediaType::Video } else { MediaType::Image },
+                media_type: if i % 10 == 0 {
+                    MediaType::Video
+                } else {
+                    MediaType::Image
+                },
                 capture_date: format!("2026-11-{:02} 10:00:00", (i % 28) + 1),
-                app_name: if i % 2 == 0 { "Edge".into() } else { "VSCode".into() },
+                app_name: if i % 2 == 0 {
+                    "Edge".into()
+                } else {
+                    "VSCode".into()
+                },
                 window_title: format!("Window {i}"),
                 web_url: if i % 2 == 0 {
                     "https://docs.rust-lang.org/book".into()

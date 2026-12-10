@@ -119,7 +119,9 @@ impl ResizeCanvasDialogState {
         session.page.capture_canvas_width = Some(self.new_width.max(1) as f64);
         session.page.capture_canvas_height = Some(self.new_height.max(1) as f64);
         session.page.capture_background_color = Some(self.canvas_color);
-        session.dirty.mark_all(self.new_width.max(1), self.new_height.max(1));
+        session
+            .dirty
+            .mark_all(self.new_width.max(1), self.new_height.max(1));
     }
 }
 
@@ -192,7 +194,10 @@ mod tests {
         assert_eq!(dlg.target_height_px, 108);
 
         assert!(dlg.apply(&mut session));
-        assert_eq!((session.bitmap.width(), session.bitmap.height()), (192, 108));
+        assert_eq!(
+            (session.bitmap.width(), session.bitmap.height()),
+            (192, 108)
+        );
 
         let mut details = CaptureDetailsDialogState::default();
         details.set_tags_csv("docs, rust, snagsoup");

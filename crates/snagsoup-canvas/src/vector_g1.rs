@@ -70,7 +70,12 @@ pub fn object_transform(obj: &CaptureObject, base: Transform) -> Transform {
 }
 
 /// Draws a soft drop shadow for a filled path if `DropShadowEnabled` is true.
-pub fn draw_fill_shadow(pixmap: &mut Pixmap, obj: &CaptureObject, path: &Path, transform: Transform) {
+pub fn draw_fill_shadow(
+    pixmap: &mut Pixmap,
+    obj: &CaptureObject,
+    path: &Path,
+    transform: Transform,
+) {
     if !obj.drop_shadow_enabled.unwrap_or(false) {
         return;
     }
@@ -114,7 +119,10 @@ pub fn draw_stroke_shadow(
 
 /// Builds a rounded rectangle path.
 pub fn build_rounded_rect_path(rect: Rect, radius: f32) -> Option<Path> {
-    let r = radius.min(rect.width() * 0.5).min(rect.height() * 0.5).max(0.0);
+    let r = radius
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5)
+        .max(0.0);
     if r <= 0.1 {
         return Some(PathBuilder::from_rect(rect));
     }
@@ -153,7 +161,11 @@ pub fn catmull_rom_to_path(pts: &[PointF]) -> Option<Path> {
         let p0 = if i == 0 { pts[0] } else { pts[i - 1] };
         let p1 = pts[i];
         let p2 = pts[i + 1];
-        let p3 = if i + 2 < pts.len() { pts[i + 2] } else { pts[i + 1] };
+        let p3 = if i + 2 < pts.len() {
+            pts[i + 2]
+        } else {
+            pts[i + 1]
+        };
 
         let c1x = p1.x + (p2.x - p0.x) / 6.0;
         let c1y = p1.y + (p2.y - p0.y) / 6.0;
@@ -188,7 +200,9 @@ pub fn render_arrow(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfo
     } else {
         pb.line_to(end.x as f32, end.y as f32);
     }
-    let Some(shaft_path) = pb.finish() else { return };
+    let Some(shaft_path) = pb.finish() else {
+        return;
+    };
 
     let stroke = Stroke {
         width: stroke_w,
@@ -224,7 +238,17 @@ pub fn render_arrow(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfo
         .unwrap_or(3.0) as f32;
 
     let end_dir_from = ctrl.unwrap_or(start);
-    draw_arrowhead(pixmap, obj, end_dir_from, end, end_style, stroke_w * head_scale, fg, opacity, t);
+    draw_arrowhead(
+        pixmap,
+        obj,
+        end_dir_from,
+        end,
+        end_style,
+        stroke_w * head_scale,
+        fg,
+        opacity,
+        t,
+    );
 
     if start_style != "Flat" && start_style != "Round" && start_style != "None" {
         let start_dir_from = ctrl.unwrap_or(end);
@@ -357,7 +381,12 @@ fn draw_arrowhead(
 }
 
 /// Renders Line, Pen, and Highlighter objects.
-pub fn render_stroke_tool(pixmap: &mut Pixmap, obj: &CaptureObject, mode: &ToolMode, transform: Transform) {
+pub fn render_stroke_tool(
+    pixmap: &mut Pixmap,
+    obj: &CaptureObject,
+    mode: &ToolMode,
+    transform: Transform,
+) {
     let opacity = (obj.opacity.unwrap_or(100.0) as f32 / 100.0).clamp(0.0, 1.0);
     let fg = obj.foreground_color.unwrap_or(ColorRgba::rgb(252, 66, 66));
     let stroke_w = obj.stroke_width.unwrap_or(4.0).max(1.0) as f32;
@@ -417,13 +446,24 @@ pub fn render_stroke_tool(pixmap: &mut Pixmap, obj: &CaptureObject, mode: &ToolM
 
 /// Renders Shape objects (Rectangle, RoundedRectangle, Ellipse, Triangle, Polygon, Star).
 pub fn render_shape(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transform) {
-    let Some(r) = object_bounds_rectf(obj) else { return };
-    let Some(rect) = Rect::from_xywh(r.x as f32, r.y as f32, (r.width as f32).max(1.0), (r.height as f32).max(1.0)) else {
+    let Some(r) = object_bounds_rectf(obj) else {
+        return;
+    };
+    let Some(rect) = Rect::from_xywh(
+        r.x as f32,
+        r.y as f32,
+        (r.width as f32).max(1.0),
+        (r.height as f32).max(1.0),
+    ) else {
         return;
     };
 
     let shape_kind = obj.tool_shape.as_deref().unwrap_or("Rectangle");
-    let path = build_shape_path(rect, shape_kind, obj.corner_radius_ratio.unwrap_or(0.0) as f32);
+    let path = build_shape_path(
+        rect,
+        shape_kind,
+        obj.corner_radius_ratio.unwrap_or(0.0) as f32,
+    );
     let Some(path) = path else { return };
 
     let opacity = (obj.opacity.unwrap_or(100.0) as f32 / 100.0).clamp(0.0, 1.0);
@@ -532,8 +572,15 @@ pub fn build_shape_path(rect: Rect, kind: &str, corner_ratio: f32) -> Option<Pat
 
 /// Renders Step badges (`Circle`, `Square`, `Circle-Pointer`, `Square-Pointer`) with centered label.
 pub fn render_step(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transform) {
-    let Some(r) = object_bounds_rectf(obj) else { return };
-    let Some(rect) = Rect::from_xywh(r.x as f32, r.y as f32, (r.width as f32).max(12.0), (r.height as f32).max(12.0)) else {
+    let Some(r) = object_bounds_rectf(obj) else {
+        return;
+    };
+    let Some(rect) = Rect::from_xywh(
+        r.x as f32,
+        r.y as f32,
+        (r.width as f32).max(12.0),
+        (r.height as f32).max(12.0),
+    ) else {
         return;
     };
 
@@ -560,9 +607,15 @@ pub fn render_step(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfor
             pb.move_to(rect.x(), rect.y());
             pb.line_to(rect.right(), rect.y());
             pb.line_to(rect.right(), rect.bottom() - rect.height() * 0.2);
-            pb.line_to(cx + rect.width() * 0.15, rect.bottom() - rect.height() * 0.2);
+            pb.line_to(
+                cx + rect.width() * 0.15,
+                rect.bottom() - rect.height() * 0.2,
+            );
             pb.line_to(cx, rect.bottom());
-            pb.line_to(cx - rect.width() * 0.15, rect.bottom() - rect.height() * 0.2);
+            pb.line_to(
+                cx - rect.width() * 0.15,
+                rect.bottom() - rect.height() * 0.2,
+            );
             pb.line_to(rect.x(), rect.bottom() - rect.height() * 0.2);
             pb.close();
             pb.finish()
@@ -574,8 +627,22 @@ pub fn render_step(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfor
             let mut pb = PathBuilder::new();
             pb.move_to(cx, rect.bottom());
             pb.line_to(cx - rad * 0.65, cy + rad * 0.55);
-            pb.cubic_to(cx - rad, cy - rad * 0.4, cx - rad * 0.5, cy - rad, cx, cy - rad);
-            pb.cubic_to(cx + rad * 0.5, cy - rad, cx + rad, cy - rad * 0.4, cx + rad * 0.65, cy + rad * 0.55);
+            pb.cubic_to(
+                cx - rad,
+                cy - rad * 0.4,
+                cx - rad * 0.5,
+                cy - rad,
+                cx,
+                cy - rad,
+            );
+            pb.cubic_to(
+                cx + rad * 0.5,
+                cy - rad,
+                cx + rad,
+                cy - rad * 0.4,
+                cx + rad * 0.65,
+                cy + rad * 0.55,
+            );
             pb.close();
             pb.finish()
         }
@@ -593,7 +660,10 @@ pub fn render_step(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfor
     let label = obj.step_value.as_deref().unwrap_or("1");
     let font_size = (rect.width().min(rect.height()) * 0.52).max(10.0);
     let opts = TextRenderOptions {
-        font_family: obj.font_family.clone().unwrap_or_else(|| "Arial".to_string()),
+        font_family: obj
+            .font_family
+            .clone()
+            .unwrap_or_else(|| "Arial".to_string()),
         font_size,
         color: text_col,
         bold: true,
@@ -788,7 +858,9 @@ pub fn render_stamp(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfo
         }
         "sym-ban" => {
             let inset = min_d * 0.08;
-            if let Some(inner_r) = Rect::from_xywh(x0 + inset, y0 + inset, w - inset * 2.0, h - inset * 2.0) {
+            if let Some(inner_r) =
+                Rect::from_xywh(x0 + inset, y0 + inset, w - inset * 2.0, h - inset * 2.0)
+            {
                 if let Some(circle) = PathBuilder::from_oval(inner_r) {
                     stroke_path_color(pixmap, &circle, ColorRgba::rgb(220, 38, 38), min_d * 0.12);
                 }
@@ -806,15 +878,31 @@ pub fn render_stamp(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfo
             let mut pb = PathBuilder::new();
             pb.move_to(cx, y0 + h * 0.92);
             pb.line_to(cx - rad * 0.75, py + rad * 0.45);
-            pb.cubic_to(cx - rad * 1.1, py - rad * 0.5, cx - rad * 0.55, py - rad, cx, py - rad);
-            pb.cubic_to(cx + rad * 0.55, py - rad, cx + rad * 1.1, py - rad * 0.5, cx + rad * 0.75, py + rad * 0.45);
+            pb.cubic_to(
+                cx - rad * 1.1,
+                py - rad * 0.5,
+                cx - rad * 0.55,
+                py - rad,
+                cx,
+                py - rad,
+            );
+            pb.cubic_to(
+                cx + rad * 0.55,
+                py - rad,
+                cx + rad * 1.1,
+                py - rad * 0.5,
+                cx + rad * 0.75,
+                py + rad * 0.45,
+            );
             pb.close();
             if let Some(pin) = pb.finish() {
                 draw_fill_shadow(pixmap, obj, &pin, t);
                 fill_path_color(pixmap, &pin, ColorRgba::rgb(239, 68, 68));
                 stroke_path_color(pixmap, &pin, ColorRgba::WHITE, min_d * 0.04);
             }
-            if let Some(dot_r) = Rect::from_xywh(cx - rad * 0.35, py - rad * 0.35, rad * 0.7, rad * 0.7) {
+            if let Some(dot_r) =
+                Rect::from_xywh(cx - rad * 0.35, py - rad * 0.35, rad * 0.7, rad * 0.7)
+            {
                 if let Some(dot) = PathBuilder::from_oval(dot_r) {
                     fill_path_color(pixmap, &dot, ColorRgba::WHITE);
                 }
@@ -850,7 +938,8 @@ pub fn render_stamp(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfo
             if let Some(s) = shackle.finish() {
                 stroke_path_color(pixmap, &s, ColorRgba::rgb(51, 65, 85), min_d * 0.09);
             }
-            if let Some(body_r) = Rect::from_xywh(x0 + w * 0.20, y0 + h * 0.44, w * 0.60, h * 0.46) {
+            if let Some(body_r) = Rect::from_xywh(x0 + w * 0.20, y0 + h * 0.44, w * 0.60, h * 0.46)
+            {
                 if let Some(body) = build_rounded_rect_path(body_r, min_d * 0.08) {
                     fill_path_color(pixmap, &body, ColorRgba::rgb(15, 118, 110));
                     stroke_path_color(pixmap, &body, ColorRgba::WHITE, min_d * 0.04);
@@ -874,7 +963,8 @@ pub fn render_stamp(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transfo
             }
         }
         "ui-hand" => {
-            if let Some(ring_r) = Rect::from_xywh(x0 + w * 0.15, y0 + h * 0.10, w * 0.50, h * 0.50) {
+            if let Some(ring_r) = Rect::from_xywh(x0 + w * 0.15, y0 + h * 0.10, w * 0.50, h * 0.50)
+            {
                 if let Some(ring) = PathBuilder::from_oval(ring_r) {
                     stroke_path_color(pixmap, &ring, ColorRgba::rgb(14, 165, 233), min_d * 0.06);
                 }
@@ -972,7 +1062,9 @@ pub fn hit_test_object(obj: &CaptureObject, point: PointF, tolerance: f64) -> bo
             }
         }
         ToolMode::Shape => {
-            let Some(r) = object_bounds_rectf(obj) else { return false };
+            let Some(r) = object_bounds_rectf(obj) else {
+                return false;
+            };
             let shape_kind = obj.tool_shape.as_deref().unwrap_or("Rectangle");
             if matches!(shape_kind, "Ellipse" | "Oval" | "Circle") {
                 let cx = r.x + r.width * 0.5;
@@ -983,14 +1075,26 @@ pub fn hit_test_object(obj: &CaptureObject, point: PointF, tolerance: f64) -> bo
                 let ny = (test_pt.y - cy) / ry;
                 nx * nx + ny * ny <= 1.0
             } else {
-                RectF::new(r.x - tol, r.y - tol, r.width + tol * 2.0, r.height + tol * 2.0)
-                    .contains(test_pt)
+                RectF::new(
+                    r.x - tol,
+                    r.y - tol,
+                    r.width + tol * 2.0,
+                    r.height + tol * 2.0,
+                )
+                .contains(test_pt)
             }
         }
         _ => {
-            let Some(r) = object_bounds_rectf(obj) else { return false };
-            RectF::new(r.x - tol, r.y - tol, r.width + tol * 2.0, r.height + tol * 2.0)
-                .contains(test_pt)
+            let Some(r) = object_bounds_rectf(obj) else {
+                return false;
+            };
+            RectF::new(
+                r.x - tol,
+                r.y - tol,
+                r.width + tol * 2.0,
+                r.height + tol * 2.0,
+            )
+            .contains(test_pt)
         }
     }
 }

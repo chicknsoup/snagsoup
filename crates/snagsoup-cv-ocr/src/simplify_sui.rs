@@ -131,7 +131,12 @@ pub fn auto_simplify(
             let rw = max_x - min_x + 1;
             let rh = max_y - min_y + 1;
             if rw >= 8 && rh >= 6 && rw * rh <= max_area && count >= 16 {
-                rects.push(PixelRect::new(min_x as u32, min_y as u32, rw as u32, rh as u32));
+                rects.push(PixelRect::new(
+                    min_x as u32,
+                    min_y as u32,
+                    rw as u32,
+                    rh as u32,
+                ));
             }
         }
     }

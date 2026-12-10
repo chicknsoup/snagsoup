@@ -135,7 +135,14 @@ impl Render for VideoFromImagesView {
         let slide_label = self
             .slides
             .get(self.active_slide)
-            .map(|s| format!("{} ({}/{})", s.title, self.active_slide + 1, self.slides.len()))
+            .map(|s| {
+                format!(
+                    "{} ({}/{})",
+                    s.title,
+                    self.active_slide + 1,
+                    self.slides.len()
+                )
+            })
             .unwrap_or_else(|| "No slides".to_string());
         let recording = self.is_recording();
         let mic_on = self.record_mic;
@@ -231,7 +238,11 @@ impl Render for VideoFromImagesView {
                                 this.record_mic = !this.record_mic;
                                 cx.notify();
                             }))
-                            .child(if mic_on { "🎤 Mic ON" } else { "🎤 Mic OFF" }),
+                            .child(if mic_on {
+                                "🎤 Mic ON"
+                            } else {
+                                "🎤 Mic OFF"
+                            }),
                     )
                     .child(
                         div()
@@ -245,7 +256,11 @@ impl Render for VideoFromImagesView {
                                 this.record_webcam = !this.record_webcam;
                                 cx.notify();
                             }))
-                            .child(if cam_on { "📷 Webcam ON" } else { "📷 Webcam OFF" }),
+                            .child(if cam_on {
+                                "📷 Webcam ON"
+                            } else {
+                                "📷 Webcam OFF"
+                            }),
                     )
                     .child(
                         div()
@@ -286,7 +301,8 @@ impl Render for VideoFromImagesView {
                                                 format!("Recording slides to {}", out.display());
                                         }
                                         Err(e) => {
-                                            this.status_message = format!("Record start error: {e}");
+                                            this.status_message =
+                                                format!("Record start error: {e}");
                                         }
                                     }
                                 }
@@ -329,17 +345,22 @@ mod tests {
             rgba: vec![80u8; 160 * 120 * 4],
         };
         let mut studio = VideoFromImagesView::new(vec![s1, s2], 160, 120, 15);
-        let out = std::env::temp_dir().join(format!("snagsoup_w3_13_vfi_{}.mp4", std::process::id()));
+        let out =
+            std::env::temp_dir().join(format!("snagsoup_w3_13_vfi_{}.mp4", std::process::id()));
         let _ = std::fs::remove_file(&out);
 
         studio.start_recording(&out).expect("start VFI recording");
         assert!(studio.is_recording());
         studio.select_tool(PresenterTool::Arrow);
-        studio.record_current_slide(None, 15).expect("record slide 1");
+        studio
+            .record_current_slide(None, 15)
+            .expect("record slide 1");
         studio.next_slide();
         assert_eq!(studio.active_slide, 1);
         studio.select_tool(PresenterTool::Highlighter);
-        studio.record_current_slide(None, 15).expect("record slide 2");
+        studio
+            .record_current_slide(None, 15)
+            .expect("record slide 2");
         studio.stop_recording().expect("stop VFI recording");
         assert!(!studio.is_recording());
 

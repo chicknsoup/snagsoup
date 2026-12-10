@@ -103,9 +103,8 @@ impl PixelRect {
 /// Allocates a zeroed tile directly on the heap (avoiding 256 KiB stack frames).
 fn alloc_zero_tile() -> Arc<[u8; TILE_BYTES]> {
     let boxed_slice = vec![0u8; TILE_BYTES].into_boxed_slice();
-    let boxed_arr: Box<[u8; TILE_BYTES]> = boxed_slice
-        .try_into()
-        .expect("TILE_BYTES length matches");
+    let boxed_arr: Box<[u8; TILE_BYTES]> =
+        boxed_slice.try_into().expect("TILE_BYTES length matches");
     Arc::from(boxed_arr)
 }
 
@@ -274,9 +273,7 @@ impl TiledBitmap {
     /// Decodes a PNG byte stream (RGBA, RGB, Grayscale, Indexed) into a `TiledBitmap`.
     pub fn from_png_bytes(bytes: &[u8]) -> Result<Self> {
         let mut decoder = png::Decoder::new(Cursor::new(bytes));
-        decoder.set_transformations(
-            png::Transformations::EXPAND | png::Transformations::STRIP_16,
-        );
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info()?;
         let mut buf = vec![0u8; reader.output_buffer_size()];
         let info = reader.next_frame(&mut buf)?;
@@ -391,9 +388,8 @@ impl TiledBitmap {
         let tx_end = (clipped.right() - 1) / TILE_SIZE;
         let ty_end = (clipped.bottom() - 1) / TILE_SIZE;
 
-        let mut modified = Vec::with_capacity(
-            ((tx_end - tx_start + 1) * (ty_end - ty_start + 1)) as usize,
-        );
+        let mut modified =
+            Vec::with_capacity(((tx_end - tx_start + 1) * (ty_end - ty_start + 1)) as usize);
         let tile_stride = (TILE_SIZE as usize) * 4;
 
         for ty in ty_start..=ty_end {
@@ -452,7 +448,10 @@ impl TiledBitmap {
         let src_x0 = (-offset_x).max(0) as u32;
         let src_y0 = (-offset_y).max(0) as u32;
 
-        if src_x0 >= self.width || src_y0 >= self.height || dst_x0 >= new_width || dst_y0 >= new_height
+        if src_x0 >= self.width
+            || src_y0 >= self.height
+            || dst_x0 >= new_width
+            || dst_y0 >= new_height
         {
             return out;
         }
@@ -462,12 +461,15 @@ impl TiledBitmap {
 
         let src_buf = self.read_region(PixelRect::new(src_x0, src_y0, copy_w, copy_h));
         let src_stride = (copy_w as usize) * 4;
-        out.mutate_region(PixelRect::new(dst_x0, dst_y0, copy_w, copy_h), |x, y, px| {
-            let sx = (x - dst_x0) as usize;
-            let sy = (y - dst_y0) as usize;
-            let off = sy * src_stride + sx * 4;
-            px.copy_from_slice(&src_buf[off..off + 4]);
-        });
+        out.mutate_region(
+            PixelRect::new(dst_x0, dst_y0, copy_w, copy_h),
+            |x, y, px| {
+                let sx = (x - dst_x0) as usize;
+                let sy = (y - dst_y0) as usize;
+                let off = sy * src_stride + sx * 4;
+                px.copy_from_slice(&src_buf[off..off + 4]);
+            },
+        );
         out
     }
 }

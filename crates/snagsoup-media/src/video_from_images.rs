@@ -65,7 +65,15 @@ impl VideoFromImagesSession {
             }
         }
         if let Some((cam, cw, ch)) = webcam_frame {
-            composite_webcam_pip(&mut canvas, self.width, self.height, cam, cw, ch, self.webcam_mode);
+            composite_webcam_pip(
+                &mut canvas,
+                self.width,
+                self.height,
+                cam,
+                cw,
+                ch,
+                self.webcam_mode,
+            );
         }
 
         let frame_dur = HNS_PER_SECOND / (self.fps as i64);
@@ -147,8 +155,10 @@ mod tests {
         let mut sess = VideoFromImagesSession::start(&out, 160, 120, 15, false).unwrap();
         let slide1 = vec![220u8; 160 * 120 * 4];
         let slide2 = vec![60u8; 160 * 120 * 4];
-        sess.push_slide(&slide1, 160, 120, None, None, 15, None).unwrap();
-        sess.push_slide(&slide2, 160, 120, None, None, 15, None).unwrap();
+        sess.push_slide(&slide1, 160, 120, None, None, 15, None)
+            .unwrap();
+        sess.push_slide(&slide2, 160, 120, None, None, 15, None)
+            .unwrap();
         sess.finalize().unwrap();
 
         let meta = probe_video_metadata(&out).expect("probe slides mp4");

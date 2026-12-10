@@ -104,12 +104,7 @@ impl Render for RichTooltip {
                     }),
             )
             .when_some(self.description.clone(), |el, desc| {
-                el.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.text_muted)
-                        .child(desc),
-                )
+                el.child(div().text_xs().text_color(theme.text_muted).child(desc))
             })
     }
 }
@@ -442,10 +437,7 @@ impl NumericStepper {
         self
     }
 
-    pub fn on_change(
-        mut self,
-        handler: impl Fn(&f32, &mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_change(mut self, handler: impl Fn(&f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
     }
@@ -479,7 +471,12 @@ impl RenderOnce for NumericStepper {
             .justify_between()
             .gap(px(8.0))
             .when_some(self.label, |el, label| {
-                el.child(div().text_xs().text_color(theme.text_secondary).child(label))
+                el.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_secondary)
+                        .child(label),
+                )
             })
             .child(
                 div()
@@ -613,10 +610,7 @@ impl Slider {
         self
     }
 
-    pub fn on_change(
-        mut self,
-        handler: impl Fn(&f32, &mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_change(mut self, handler: impl Fn(&f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
     }
@@ -701,7 +695,8 @@ impl RenderOnce for Slider {
         } else {
             (px(0.0), px(track_width * ratio))
         };
-        let thumb_offset = px((track_width * ratio - 6.0).clamp(0.0, (track_width - 12.0).max(0.0)));
+        let thumb_offset =
+            px((track_width * ratio - 6.0).clamp(0.0, (track_width - 12.0).max(0.0)));
         let on_change_down = self.on_change.clone();
         let on_change_drag = self.on_change;
         let min = self.min;
@@ -782,13 +777,7 @@ impl RenderOnce for Slider {
                         .absolute()
                         .inset_0(),
                     )
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(4.0))
-                            .rounded(px(2.0))
-                            .bg(theme.border),
-                    )
+                    .child(div().w_full().h(px(4.0)).rounded(px(2.0)).bg(theme.border))
                     .when(center_anchor.is_some(), |el| {
                         el.child(
                             div()
@@ -914,10 +903,7 @@ impl ColorSwatchPicker {
         self
     }
 
-    pub fn on_select(
-        mut self,
-        handler: impl Fn(&u32, &mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_select(mut self, handler: impl Fn(&u32, &mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(handler));
         self
     }
@@ -970,48 +956,43 @@ impl RenderOnce for ColorSwatchPicker {
         let eyedropper_id =
             ElementId::Name(SharedString::from(format!("{}-eyedropper", self.id_prefix)));
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(grid)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .size(px(16.0))
-                                    .rounded(theme.radius_sm)
-                                    .bg(rgb(self.selected_rgb))
-                                    .border_1()
-                                    .border_color(theme.border_strong),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.text_secondary)
-                                    .child(hex_label),
-                            ),
-                    )
-                    .when_some(self.on_eyedropper, |el, cb| {
-                        el.child(
-                            IconButton::new(eyedropper_id, SnagIcon::Pipette)
-                                .size(px(26.0))
-                                .tooltip("Eyedropper", Some("Pick color from screen".into()))
-                                .on_click(move |ev, window, cx| cb(ev, window, cx)),
+        div().flex().flex_col().gap(px(8.0)).child(grid).child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .size(px(16.0))
+                                .rounded(theme.radius_sm)
+                                .bg(rgb(self.selected_rgb))
+                                .border_1()
+                                .border_color(theme.border_strong),
                         )
-                    }),
-            )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_secondary)
+                                .child(hex_label),
+                        ),
+                )
+                .when_some(self.on_eyedropper, |el, cb| {
+                    el.child(
+                        IconButton::new(eyedropper_id, SnagIcon::Pipette)
+                            .size(px(26.0))
+                            .tooltip("Eyedropper", Some("Pick color from screen".into()))
+                            .on_click(move |ev, window, cx| cb(ev, window, cx)),
+                    )
+                }),
+        )
     }
 }
 
@@ -1037,8 +1018,12 @@ mod tests {
         assert!((Slider::value_to_ratio(10.0, 10.0, 800.0, anchor) - 0.0).abs() < 1e-5);
         assert!((Slider::value_to_ratio(55.0, 10.0, 800.0, anchor) - 0.25).abs() < 1e-5);
         assert!((Slider::value_to_ratio(100.0, 10.0, 800.0, anchor) - 0.5).abs() < 1e-5);
-        assert!((Slider::value_to_ratio(200.0, 10.0, 800.0, anchor) - (0.5 + 0.5 / 3.0)).abs() < 1e-4);
-        assert!((Slider::value_to_ratio(400.0, 10.0, 800.0, anchor) - (0.5 + 1.0 / 3.0)).abs() < 1e-4);
+        assert!(
+            (Slider::value_to_ratio(200.0, 10.0, 800.0, anchor) - (0.5 + 0.5 / 3.0)).abs() < 1e-4
+        );
+        assert!(
+            (Slider::value_to_ratio(400.0, 10.0, 800.0, anchor) - (0.5 + 1.0 / 3.0)).abs() < 1e-4
+        );
         assert!((Slider::value_to_ratio(800.0, 10.0, 800.0, anchor) - 1.0).abs() < 1e-5);
 
         // Magnetic snap near center (`0.5 ± 0.025`) locks cleanly onto `100%`

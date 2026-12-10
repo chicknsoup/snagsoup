@@ -77,7 +77,16 @@ pub fn apply_effect(w: u32, h: u32, rgba: Vec<u8>, effect: &EffectConfig) -> (u3
             blur_radius,
             opacity,
             color,
-        } => apply_shadow(w, h, &rgba, *offset_x, *offset_y, *blur_radius, *opacity, *color),
+        } => apply_shadow(
+            w,
+            h,
+            &rgba,
+            *offset_x,
+            *offset_y,
+            *blur_radius,
+            *opacity,
+            *color,
+        ),
         EffectConfig::Edges {
             style,
             size,
@@ -94,7 +103,15 @@ pub fn apply_effect(w: u32, h: u32, rgba: Vec<u8>, effect: &EffectConfig) -> (u3
             angle_y,
             reflection,
             reflection_opacity,
-        } => apply_perspective(w, h, &rgba, *angle_x, *angle_y, *reflection, *reflection_opacity),
+        } => apply_perspective(
+            w,
+            h,
+            &rgba,
+            *angle_x,
+            *angle_y,
+            *reflection,
+            *reflection_opacity,
+        ),
         EffectConfig::Watermark {
             image_path,
             anchor,
@@ -216,11 +233,7 @@ pub fn apply_border(
         let mut out = rgba.to_vec();
         for y in 0..h {
             for x in 0..w {
-                if x < border_w
-                    || y < border_w
-                    || x + border_w >= w
-                    || y + border_w >= h
-                {
+                if x < border_w || y < border_w || x + border_w >= w || y + border_w >= h {
                     let off = ((y as usize) * (w as usize) + x as usize) * 4;
                     out[off..off + 4].copy_from_slice(&px);
                 }
@@ -475,14 +488,26 @@ pub fn apply_perspective(
 ) -> (u32, u32, Vec<u8>) {
     let tilt_x = (angle_x.clamp(-45.0, 45.0) / 45.0) * 0.28;
     let tilt_y = (angle_y.clamp(-45.0, 45.0) / 45.0) * 0.28;
-    let refl_h = if reflection { (h as f32 * 0.35).round() as u32 } else { 0 };
+    let refl_h = if reflection {
+        (h as f32 * 0.35).round() as u32
+    } else {
+        0
+    };
     let nh = h + refl_h;
     let mut out = vec![0u8; (w as usize) * (nh as usize) * 4];
 
     for y in 0..h {
-        let v = if h > 1 { y as f32 / (h - 1) as f32 } else { 0.5 };
+        let v = if h > 1 {
+            y as f32 / (h - 1) as f32
+        } else {
+            0.5
+        };
         for x in 0..w {
-            let u = if w > 1 { x as f32 / (w - 1) as f32 } else { 0.5 };
+            let u = if w > 1 {
+                x as f32 / (w - 1) as f32
+            } else {
+                0.5
+            };
             // Trapezoidal vertical pinch on left/right edge for 3D perspective tilt
             let pinch = 1.0 + tilt_x * (u - 0.5) * 2.0;
             let sv = 0.5 + (v - 0.5) / pinch.max(0.25);

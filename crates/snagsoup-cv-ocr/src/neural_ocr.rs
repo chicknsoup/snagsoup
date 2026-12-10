@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use snagsoup_model::RectF;
+use windows::core::{Interface, HSTRING};
 use windows::AI::MachineLearning::{
     LearningModel, LearningModelBinding, LearningModelDevice, LearningModelDeviceKind,
     LearningModelSession, TensorFloat,
 };
-use windows::core::{HSTRING, Interface};
 
 use crate::error::{CvOcrError, Result};
-use crate::ocr::{OcrDocument, OcrLine, OcrWord, format_grab_text};
+use crate::ocr::{format_grab_text, OcrDocument, OcrLine, OcrWord};
 
 const EMBEDDED_LATIN_VI_DICT_JSON: &str = include_str!("rec_latin_dict.json");
 
@@ -63,7 +63,11 @@ pub fn locate_neural_ocr_models() -> Option<(PathBuf, PathBuf)> {
     }
 
     if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-        candidate_dirs.push(PathBuf::from(local_app_data).join("SnagSoup").join("models"));
+        candidate_dirs.push(
+            PathBuf::from(local_app_data)
+                .join("SnagSoup")
+                .join("models"),
+        );
     }
 
     if let Ok(cwd) = std::env::current_dir() {
@@ -102,13 +106,15 @@ fn parse_embedded_vocab() -> Option<Vec<String>> {
     for item in arr {
         out.push(item.as_str()?.to_string());
     }
-    if out.len() >= 100 { Some(out) } else { None }
+    if out.len() >= 100 {
+        Some(out)
+    } else {
+        None
+    }
 }
 
 fn get_vocab() -> Option<&'static [String]> {
-    EMBEDDED_VOCAB
-        .get_or_init(parse_embedded_vocab)
-        .as_deref()
+    EMBEDDED_VOCAB.get_or_init(parse_embedded_vocab).as_deref()
 }
 
 fn create_scoped_cpu_session(model_path: &Path) -> Option<ScopedMlSession> {
@@ -204,10 +210,7 @@ where
     // 3. Group boxes into transitive horizontal row bands & merge close same-polarity words into phrases
     let phrase_boxes = group_and_merge_phrase_boxes(raw_boxes, width as f32, height as f32);
     let total_boxes = phrase_boxes.len().max(1);
-    if !on_progress(
-        0.30,
-        &format!("Recognizing text (0 / {total_boxes})..."),
-    ) {
+    if !on_progress(0.30, &format!("Recognizing text (0 / {total_boxes})...")) {
         return Err(CvOcrError::Cancelled);
     }
 
@@ -217,7 +220,8 @@ where
     {
         let rec = create_scoped_cpu_session(&rec_path).ok_or(CvOcrError::OcrUnavailable)?;
         for (idx, b) in phrase_boxes.iter().enumerate() {
-            if let Some(line) = recognize_phrase_box(&rec.session, vocab, width, height, &rgb_buf, b)?
+            if let Some(line) =
+                recognize_phrase_box(&rec.session, vocab, width, height, &rgb_buf, b)?
             {
                 if !line.text.trim().is_empty() {
                     lines.push(line);
@@ -468,8 +472,12 @@ fn detect_text_boxes_dbnet(
                 orig_h,
                 ox0.floor() as u32,
                 oy0.floor() as u32,
-                (ox1.ceil() as u32).saturating_sub(ox0.floor() as u32).max(1),
-                (oy1.ceil() as u32).saturating_sub(oy0.floor() as u32).max(1),
+                (ox1.ceil() as u32)
+                    .saturating_sub(ox0.floor() as u32)
+                    .max(1),
+                (oy1.ceil() as u32)
+                    .saturating_sub(oy0.floor() as u32)
+                    .max(1),
             );
 
             detected.push(DetectedBox {
@@ -504,16 +512,16 @@ fn is_rect_dark_background(
     for x in x0..=x1 {
         for &y in &[y0, y1] {
             let i = (y * w + x) * 3;
-            let lum = ((77 * rgb[i] as u32 + 150 * rgb[i + 1] as u32 + 29 * rgb[i + 2] as u32)
-                >> 8) as u8;
+            let lum = ((77 * rgb[i] as u32 + 150 * rgb[i + 1] as u32 + 29 * rgb[i + 2] as u32) >> 8)
+                as u8;
             border_lums.push(lum);
         }
     }
     for y in y0..=y1 {
         for &x in &[x0, x1] {
             let i = (y * w + x) * 3;
-            let lum = ((77 * rgb[i] as u32 + 150 * rgb[i + 1] as u32 + 29 * rgb[i + 2] as u32)
-                >> 8) as u8;
+            let lum = ((77 * rgb[i] as u32 + 150 * rgb[i + 1] as u32 + 29 * rgb[i + 2] as u32) >> 8)
+                as u8;
             border_lums.push(lum);
         }
     }
@@ -610,7 +618,10 @@ fn recognize_phrase_box(
         let src_row = ((y0 as usize + y) * (img_w as usize) + x0 as usize) * 3;
         for x in 0..cw {
             let s = src_row + x * 3;
-            let lum = ((77 * rgb[s] as u32 + 150 * rgb[s + 1] as u32 + 29 * rgb[s + 2] as u32 + 128)
+            let lum = ((77 * rgb[s] as u32
+                + 150 * rgb[s + 1] as u32
+                + 29 * rgb[s + 2] as u32
+                + 128)
                 >> 8) as u8;
             gray[y * cw + x] = if b.dark_bg { 255 - lum } else { lum };
         }
@@ -735,7 +746,12 @@ fn recognize_phrase_box(
         let wx1 = (b.x0 + frac1 * b.width()).max(wx0 + 1.0);
         out.push(OcrWord {
             text: std::mem::take(w_txt),
-            bounds: RectF::new(wx0 as f64, b.y0 as f64, (wx1 - wx0) as f64, b.height() as f64),
+            bounds: RectF::new(
+                wx0 as f64,
+                b.y0 as f64,
+                (wx1 - wx0) as f64,
+                b.height() as f64,
+            ),
         });
     };
 
@@ -752,7 +768,12 @@ fn recognize_phrase_box(
     }
     flush_word(&mut cur_word, w_t0, w_t1, &mut words);
 
-    let line_bounds = RectF::new(b.x0 as f64, b.y0 as f64, b.width() as f64, b.height() as f64);
+    let line_bounds = RectF::new(
+        b.x0 as f64,
+        b.y0 as f64,
+        b.width() as f64,
+        b.height() as f64,
+    );
     Ok(Some(OcrLine {
         text: trimmed,
         bounds: line_bounds,
@@ -775,9 +796,7 @@ fn normalize_url_and_code_spacing(input: &str) -> String {
         let mut rebuilt = String::with_capacity(s.len());
         let mut in_url = false;
         for (i, tok) in tokens.iter().enumerate() {
-            if tok.starts_with("http://")
-                || tok.starts_with("https://")
-                || tok.starts_with("www.")
+            if tok.starts_with("http://") || tok.starts_with("https://") || tok.starts_with("www.")
             {
                 in_url = true;
             }

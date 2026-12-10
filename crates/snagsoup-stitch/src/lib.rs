@@ -12,8 +12,8 @@ pub mod sticky_mask;
 pub use auto_scroll::{AutoScrollConfig, AutoScrollController, AutoScrollStopReason};
 pub use panoramic::{PanoramicSession, PushOutcome};
 pub use phase_correlator::{PhaseCorrelator, ShiftEstimate, stitch_scrolling_sequence};
-pub use sticky_mask::{StickyBorderMasker, StickyBorders};
 use std::fmt;
+pub use sticky_mask::{StickyBorderMasker, StickyBorders};
 
 /// Straight RGBA8 image frame used across stitching pipelines.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,9 +107,14 @@ impl fmt::Display for StitchError {
         match self {
             Self::InvalidFrame => write!(f, "invalid frame dimensions or buffer length"),
             Self::EmptySequence => write!(f, "cannot stitch an empty sequence of frames"),
-            Self::DimensionMismatch => write!(f, "frames in scrolling sequence must share dimensions"),
+            Self::DimensionMismatch => {
+                write!(f, "frames in scrolling sequence must share dimensions")
+            }
             Self::InsufficientUnmaskedArea => {
-                write!(f, "unmasked interior area is too small for phase correlation")
+                write!(
+                    f,
+                    "unmasked interior area is too small for phase correlation"
+                )
             }
         }
     }

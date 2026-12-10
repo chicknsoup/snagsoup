@@ -4,7 +4,9 @@
 use crate::PlatformError;
 use std::mem::size_of;
 use std::ptr::null_mut;
-use windows_sys::Win32::Foundation::{BOOL, ERROR_ACCESS_DENIED, GetLastError, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{
+    BOOL, ERROR_ACCESS_DENIED, GetLastError, LPARAM, POINT, RECT,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
 };
@@ -226,7 +228,10 @@ impl DisplayTopology {
 
     /// Convert a physical virtual-desktop point to topology logical coordinates.
     pub fn physical_to_logical(&self, pt: PhysicalPoint) -> LogicalPoint {
-        if let Some(m) = self.monitor_at_physical(pt).or_else(|| self.primary_monitor()) {
+        if let Some(m) = self
+            .monitor_at_physical(pt)
+            .or_else(|| self.primary_monitor())
+        {
             let local = m.physical_to_local_logical(pt);
             LogicalPoint {
                 x: m.logical_rect.x + local.x,
@@ -242,7 +247,10 @@ impl DisplayTopology {
 
     /// Convert a topology logical point back to physical virtual-desktop coordinates.
     pub fn logical_to_physical(&self, pt: LogicalPoint) -> PhysicalPoint {
-        if let Some(m) = self.monitor_at_logical(pt).or_else(|| self.primary_monitor()) {
+        if let Some(m) = self
+            .monitor_at_logical(pt)
+            .or_else(|| self.primary_monitor())
+        {
             let local = LogicalPoint {
                 x: pt.x - m.logical_rect.x,
                 y: pt.y - m.logical_rect.y,
@@ -329,7 +337,8 @@ pub fn enumerate_monitors() -> Result<DisplayTopology, PlatformError> {
 
     // SAFETY: `monitor_enum_proc` receives a valid pointer to `monitors` for the duration of
     // `EnumDisplayMonitors`, which runs synchronously on the calling thread.
-    let ok = unsafe { EnumDisplayMonitors(null_mut(), null_mut(), Some(monitor_enum_proc), lparam) };
+    let ok =
+        unsafe { EnumDisplayMonitors(null_mut(), null_mut(), Some(monitor_enum_proc), lparam) };
     if ok == 0 {
         let code = unsafe { GetLastError() };
         return Err(PlatformError::Win32 {
@@ -456,7 +465,13 @@ mod tests {
         // Point on 150% monitor: +150px right, +300px down from monitor origin (1920, 0)
         let p2 = PhysicalPoint { x: 2070, y: 300 };
         let l2 = topo.physical_to_logical(p2);
-        assert_eq!(l2, LogicalPoint { x: 2020.0, y: 200.0 });
+        assert_eq!(
+            l2,
+            LogicalPoint {
+                x: 2020.0,
+                y: 200.0
+            }
+        );
         assert_eq!(topo.logical_to_physical(l2), p2);
     }
 
@@ -485,6 +500,10 @@ mod tests {
             assert_eq!(m.device_name, m.name);
         }
         let cursor_mon = monitor_at_cursor().expect("monitor_at_cursor should succeed");
-        assert!(topo.monitors.iter().any(|m| m.hmonitor == cursor_mon.hmonitor));
+        assert!(
+            topo.monitors
+                .iter()
+                .any(|m| m.hmonitor == cursor_mon.hmonitor)
+        );
     }
 }

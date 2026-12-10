@@ -237,7 +237,8 @@ mod tests {
 
     #[test]
     fn simulated_crash_recovers_playable_mp4_via_source_reader() {
-        let root = std::env::temp_dir().join(format!("snagsoup_w1_12_recovery_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("snagsoup_w1_12_recovery_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let final_mp4 = root.join("recovered_clip.mp4");
@@ -267,7 +268,11 @@ mod tests {
         let meta = probe_video_metadata(&final_mp4).expect("recovered MP4 must be readable");
         assert_eq!(meta.width, 160);
         assert_eq!(meta.height, 120);
-        assert!(meta.duration_ms >= 1500, "recovered duration {} ms", meta.duration_ms);
+        assert!(
+            meta.duration_ms >= 1500,
+            "recovered duration {} ms",
+            meta.duration_ms
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

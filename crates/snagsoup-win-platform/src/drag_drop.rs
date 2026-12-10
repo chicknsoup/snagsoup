@@ -12,9 +12,7 @@ use windows::Win32::System::Com::{
     DVASPECT_CONTENT, FORMATETC, IAdviseSink, IDataObject, IDataObject_Impl, IEnumFORMATETC,
     IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
 };
-use windows::Win32::System::Memory::{
-    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
-};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::{
     CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DoDragDrop, IDropSource, IDropSource_Impl,
     OleInitialize, OleUninitialize,
@@ -122,7 +120,11 @@ impl IDataObject_Impl for SnagDataObject_Impl {
         })
     }
 
-    fn GetDataHere(&self, _pformatetc: *const FORMATETC, _pmedium: *mut STGMEDIUM) -> WinResult<()> {
+    fn GetDataHere(
+        &self,
+        _pformatetc: *const FORMATETC,
+        _pmedium: *mut STGMEDIUM,
+    ) -> WinResult<()> {
         Err(Error::from(E_NOTIMPL))
     }
 
@@ -230,7 +232,14 @@ pub fn start_ole_drag(
     let data_obj = create_drag_data_object(file_paths, png_bytes);
     let drop_src: IDropSource = SnagDropSource.into();
     let mut effect = DROPEFFECT(0);
-    let hr = unsafe { DoDragDrop(&data_obj, &drop_src, DROPEFFECT_COPY, &mut effect as *mut DROPEFFECT) };
+    let hr = unsafe {
+        DoDragDrop(
+            &data_obj,
+            &drop_src,
+            DROPEFFECT_COPY,
+            &mut effect as *mut DROPEFFECT,
+        )
+    };
     if ole_init.is_ok() {
         unsafe { OleUninitialize() };
     }

@@ -146,7 +146,11 @@ pub fn parse_rtf_spans(rtf: &str) -> Vec<RichTextSpan> {
                                 if let Some(top) = stack.last() {
                                     if !top.skip_group && !top.in_fonttbl && !top.in_colortbl {
                                         if top.style != current_style {
-                                            flush_span(&mut spans, &mut current_text, &current_style);
+                                            flush_span(
+                                                &mut spans,
+                                                &mut current_text,
+                                                &current_style,
+                                            );
                                             current_style = top.style.clone();
                                         }
                                         current_text.push(val as char);
@@ -180,7 +184,10 @@ pub fn parse_rtf_spans(rtf: &str) -> Vec<RichTextSpan> {
                         i += 1;
                     }
                     let param: Option<i32> = if i > num_start {
-                        rtf[num_start..i].parse::<i32>().ok().map(|v| if neg { -v } else { v })
+                        rtf[num_start..i]
+                            .parse::<i32>()
+                            .ok()
+                            .map(|v| if neg { -v } else { v })
                     } else {
                         None
                     };

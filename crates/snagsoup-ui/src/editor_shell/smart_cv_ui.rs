@@ -73,8 +73,9 @@ impl SmartMoveUiState {
         let Some(elem) = self.detected.get(det_idx).cloned() else {
             return Err("Smart Move element index out of range".into());
         };
-        let (obj_idx, before_bmp, clipped, _tier) = lift_smart_object_unrecorded(session, elem.bounds)
-            .map_err(|e| format!("Smart Move lift failed: {e}"))?;
+        let (obj_idx, before_bmp, clipped, _tier) =
+            lift_smart_object_unrecorded(session, elem.bounds)
+                .map_err(|e| format!("Smart Move lift failed: {e}"))?;
         self.detected.remove(det_idx);
         self.hovered_idx = None;
         Ok((obj_idx, before_bmp, clipped))
@@ -224,7 +225,11 @@ impl SimplifyUiFloatyState {
     /// Run `auto_simplify` with current `detail` (`1..=10`) & `palette`, cleanly replacing any
     /// previous auto-generated Simplify blocks as **one** atomic Undo step instead of N sub-steps.
     pub fn run_auto_simplify(&mut self, session: &mut DocumentSession) -> usize {
-        let objects = auto_simplify(&session.bitmap, Some(&self.palette), self.detail.clamp(1, 10));
+        let objects = auto_simplify(
+            &session.bitmap,
+            Some(&self.palette),
+            self.detail.clamp(1, 10),
+        );
         let palette_len = objects.len();
         let mut indices = Vec::with_capacity(palette_len);
         session.execute_batch(|session| {
@@ -402,7 +407,10 @@ impl MagicWandUiState {
     }
 
     /// Extract selected pixels inside `mask.bounds` as an `RGBA8` cutout (unselected pixels transparent).
-    pub fn copy_selected_pixels_rgba(&self, session: &DocumentSession) -> Option<(u32, u32, Vec<u8>)> {
+    pub fn copy_selected_pixels_rgba(
+        &self,
+        session: &DocumentSession,
+    ) -> Option<(u32, u32, Vec<u8>)> {
         let mask = self.active_mask.as_ref()?;
         let b = mask.bounds?;
         if b.width == 0 || b.height == 0 {
@@ -456,7 +464,7 @@ fn build_magic_wand_overlay_image(mask: &SelectionMask) -> Option<(RectF, Arc<Re
                 // High-contrast marching-ants dashed boundary (alternating bright cyan #00D8FF and white)
                 let dash = ((gx + gy) / 4) % 2 == 0;
                 if dash {
-                    bgra[off] = 0xFF;     // B
+                    bgra[off] = 0xFF; // B
                     bgra[off + 1] = 0xB8; // G
                     bgra[off + 2] = 0x00; // R
                     bgra[off + 3] = 0xF2; // A
@@ -469,7 +477,7 @@ fn build_magic_wand_overlay_image(mask: &SelectionMask) -> Option<(RectF, Arc<Re
             } else {
                 // Subtle diagonal stripe cyan highlight inside selected area so user sees exact mask
                 let stripe = ((gx + gy) % 8) < 2;
-                bgra[off] = 0xE4;     // B
+                bgra[off] = 0xE4; // B
                 bgra[off + 1] = 0xA4; // G
                 bgra[off + 2] = 0x00; // R
                 bgra[off + 3] = if stripe { 0x58 } else { 0x2E };
@@ -538,12 +546,7 @@ impl GrabEditTextUiState {
                 sub_rgba[dst_off..(dst_off + (rw as usize) * 4)]
                     .copy_from_slice(&full_rgba[src_off..(src_off + (rw as usize) * 4)]);
             }
-            (
-                rw,
-                rh,
-                sub_rgba,
-                format!("Selected Region ({rw}×{rh} px)"),
-            )
+            (rw, rh, sub_rgba, format!("Selected Region ({rw}×{rh} px)"))
         } else {
             (
                 full_w,
@@ -631,7 +634,9 @@ mod tests {
         // 2. Smart Move scans, hit-tests, & lifts button cleanly
         let mut sm = SmartMoveUiState::default();
         assert!(sm.scan(&session) >= 1);
-        let hit = sm.hit_test_at(PointF::new(45.0, 30.0)).expect("hit smart button");
+        let hit = sm
+            .hit_test_at(PointF::new(45.0, 30.0))
+            .expect("hit smart button");
         let lifted = sm.lift_detected_index(&mut session, hit).unwrap();
         assert!(session.page.capture_objects[lifted].image.is_some());
 

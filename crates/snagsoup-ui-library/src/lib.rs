@@ -96,7 +96,8 @@ mod tests {
         // Clean card display title falls back to basename when window_title is empty
         let untitled = LibraryItem {
             id: 99,
-            file_path: r"C:\Users\demo\AppData\Local\SnagSoup\Captures\SnagSoup_179533.snagx".into(),
+            file_path: r"C:\Users\demo\AppData\Local\SnagSoup\Captures\SnagSoup_179533.snagx"
+                .into(),
             media_type: MediaType::Image,
             capture_date: String::new(),
             app_name: "SnagSoup".into(),
@@ -117,7 +118,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&empty_dir);
         std::fs::create_dir_all(&empty_dir).unwrap();
         view.sync_directory(&empty_dir);
-        assert_eq!(view.items.len(), 0, "orphaned missing files must be pruned on sync_directory");
+        assert_eq!(
+            view.items.len(),
+            0,
+            "orphaned missing files must be pruned on sync_directory"
+        );
         let _ = std::fs::remove_dir_all(&empty_dir);
     }
 
@@ -251,7 +256,10 @@ mod tests {
         view.toggle_select(item_id);
         assert!(view.request_delete_selected());
         assert!(view.confirm_delete_open);
-        assert!(cap_file.exists(), "file must NOT be deleted before confirmation");
+        assert!(
+            cap_file.exists(),
+            "file must NOT be deleted before confirmation"
+        );
 
         // 2. Canceling confirmation keeps both file on disk and DB record intact
         view.cancel_delete_confirmation();
@@ -265,7 +273,10 @@ mod tests {
         let deleted = view.confirm_delete_selected_paths();
         assert_eq!(deleted.len(), 1);
         assert!(!view.confirm_delete_open);
-        assert!(!cap_file.exists(), "physical capture file must be deleted from disk");
+        assert!(
+            !cap_file.exists(),
+            "physical capture file must be deleted from disk"
+        );
         assert_eq!(view.items.len(), 0);
         assert_eq!(view.sync_directory(&tmp_dir), 0);
         assert_eq!(view.items.len(), 0);

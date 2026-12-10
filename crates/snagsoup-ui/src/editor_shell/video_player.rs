@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    IntoElement, ParentElement, RenderImage, Styled, StyledImage, div, img,
-    prelude::FluentBuilder, px, rgb,
+    IntoElement, ParentElement, RenderImage, Styled, StyledImage, div, img, prelude::FluentBuilder,
+    px, rgb,
 };
 use snagsoup_canvas::TiledBitmap;
 use snagsoup_media::{

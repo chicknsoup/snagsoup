@@ -5,11 +5,11 @@ use crate::neural_ocr::{
 };
 use snagsoup_canvas::TiledBitmap;
 use snagsoup_model::RectF;
+use windows::core::HSTRING;
 use windows::Globalization::Language;
 use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
-use windows::core::HSTRING;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OcrWord {

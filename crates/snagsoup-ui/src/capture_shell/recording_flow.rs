@@ -282,7 +282,11 @@ impl Render for LiveRecordingHudView {
                                 this.toggle_pause();
                                 cx.notify();
                             }))
-                            .child(if self.paused { "▶ Resume" } else { "⏸ Pause" }),
+                            .child(if self.paused {
+                                "▶ Resume"
+                            } else {
+                                "⏸ Pause"
+                            }),
                     )
                     .child(
                         div()
@@ -395,9 +399,17 @@ pub fn open_live_recording_hud(
     let hud_h_phys = (hud_h * mon_scale).round() as i32;
 
     let (phys_x, phys_y) = if let Some(ref mon) = target_mon {
-        compute_hud_physical_origin(request.global_rect, mon.physical_rect, hud_w_phys, hud_h_phys)
+        compute_hud_physical_origin(
+            request.global_rect,
+            mon.physical_rect,
+            hud_w_phys,
+            hud_h_phys,
+        )
     } else {
-        (request.global_rect.left, (request.global_rect.bottom + 12).max(12))
+        (
+            request.global_rect.left,
+            (request.global_rect.bottom + 12).max(12),
+        )
     };
 
     let gpui_displays = cx.displays();

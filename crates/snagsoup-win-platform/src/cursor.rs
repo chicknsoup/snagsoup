@@ -120,7 +120,9 @@ fn encode_base64_standard(bytes: &[u8]) -> String {
 }
 
 fn encode_rgba_png_base64(width: u32, height: u32, rgba: &[u8]) -> Option<String> {
-    let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    let expected = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
     if width == 0 || height == 0 || rgba.len() != expected {
         return None;
     }
@@ -231,7 +233,14 @@ pub fn capture_cursor() -> Result<Option<CapturedCursor>, PlatformError> {
 
 fn read_bitmap_bgra32(hbm: HBITMAP) -> Result<(u32, u32, Vec<u8>), PlatformError> {
     let mut bmp: BITMAP = unsafe { std::mem::zeroed() };
-    if unsafe { GetObjectW(hbm, size_of::<BITMAP>() as i32, &mut bmp as *mut _ as *mut _) } == 0 {
+    if unsafe {
+        GetObjectW(
+            hbm,
+            size_of::<BITMAP>() as i32,
+            &mut bmp as *mut _ as *mut _,
+        )
+    } == 0
+    {
         let code = unsafe { GetLastError() };
         return Err(PlatformError::Win32 {
             api: "GetObjectW",
@@ -242,7 +251,9 @@ fn read_bitmap_bgra32(hbm: HBITMAP) -> Result<(u32, u32, Vec<u8>), PlatformError
     let width = bmp.bmWidth.max(0) as u32;
     let height = bmp.bmHeight.unsigned_abs();
     if width == 0 || height == 0 {
-        return Err(PlatformError::ImageCodec("cursor bitmap has zero dimensions".into()));
+        return Err(PlatformError::ImageCodec(
+            "cursor bitmap has zero dimensions".into(),
+        ));
     }
 
     let hdc = unsafe { CreateCompatibleDC(null_mut()) };
@@ -552,10 +563,10 @@ unsafe extern "system" fn canvas_cursor_subclass_proc(
 
     if msg == WM_SETCURSOR && ((lparam & 0xFFFF) as u32 == HTCLIENT) {
         if let Some(pt) = cursor_client_pos(hwnd) {
-            let custom = canvas_cursor_map()
-                .lock()
-                .ok()
-                .and_then(|map| map.get(&(hwnd as isize)).and_then(|e| e.active_cursor_at(pt.x, pt.y)));
+            let custom = canvas_cursor_map().lock().ok().and_then(|map| {
+                map.get(&(hwnd as isize))
+                    .and_then(|e| e.active_cursor_at(pt.x, pt.y))
+            });
             if let Some(hcur) = custom {
                 unsafe {
                     SetCursor(hcur);
@@ -573,10 +584,10 @@ unsafe extern "system" fn canvas_cursor_subclass_proc(
         let cap = unsafe { GetCapture() };
         if cap.is_null() || cap == hwnd {
             if let Some(pt) = cursor_client_pos(hwnd) {
-                let custom = canvas_cursor_map()
-                    .lock()
-                    .ok()
-                    .and_then(|map| map.get(&(hwnd as isize)).and_then(|e| e.active_cursor_at(pt.x, pt.y)));
+                let custom = canvas_cursor_map().lock().ok().and_then(|map| {
+                    map.get(&(hwnd as isize))
+                        .and_then(|e| e.active_cursor_at(pt.x, pt.y))
+                });
                 if let Some(hcur) = custom {
                     unsafe {
                         SetCursor(hcur);
@@ -682,7 +693,9 @@ mod tests {
         assert_eq!(obj.start_point, Some(PointF::new(396.0, 248.0)));
         assert_eq!(obj.end_point, Some(PointF::new(428.0, 280.0)));
         assert!(
-            obj.image.as_deref().is_some_and(|b64| b64.starts_with("iVBORw0KGgo")),
+            obj.image
+                .as_deref()
+                .is_some_and(|b64| b64.starts_with("iVBORw0KGgo")),
             "CapturedCursor must embed a valid Base64 PNG payload into CaptureObject.image"
         );
     }
@@ -717,7 +730,10 @@ mod tests {
         info.cbSize = size_of::<ICONINFOEXW>() as u32;
         let ok = unsafe { GetIconInfoExW(hcur as HCURSOR, &mut info) };
         assert_ne!(ok, 0);
-        assert_eq!(info.fIcon, 0, "must be a cursor (fIcon == FALSE), not an icon");
+        assert_eq!(
+            info.fIcon, 0,
+            "must be a cursor (fIcon == FALSE), not an icon"
+        );
         assert_eq!((info.xHotspot, info.yHotspot), (7, 7));
 
         let (rw, rh, readback_rgba) =

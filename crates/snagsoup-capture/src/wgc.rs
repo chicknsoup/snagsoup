@@ -140,10 +140,12 @@ fn create_shared_wgc_device() -> Result<Arc<SharedWgcDevice>, CaptureError> {
 }
 
 fn get_or_create_shared_wgc_device() -> Result<Arc<SharedWgcDevice>, CaptureError> {
-    let mut guard = shared_device_slot().lock().map_err(|_| CaptureError::Dxgi {
-        api: "WGC::shared_device_lock",
-        hresult: -1,
-    })?;
+    let mut guard = shared_device_slot()
+        .lock()
+        .map_err(|_| CaptureError::Dxgi {
+            api: "WGC::shared_device_lock",
+            hresult: -1,
+        })?;
     if let Some(ref dev) = *guard {
         return Ok(Arc::clone(dev));
     }
@@ -188,18 +190,16 @@ impl WgcMonitorSession {
         Self::start_inner(hmonitor, capture_cursor)
     }
 
-    fn start_inner(
-        hmonitor: isize,
-        capture_cursor: bool,
-    ) -> Result<Self, CaptureError> {
+    fn start_inner(hmonitor: isize, capture_cursor: bool) -> Result<Self, CaptureError> {
         let dev = get_or_create_shared_wgc_device()?;
 
-        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(|e| {
-            CaptureError::Dxgi {
-                api: "factory<IGraphicsCaptureItemInterop>",
-                hresult: e.code().0,
-            }
-        })?;
+        let interop =
+            factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(|e| {
+                CaptureError::Dxgi {
+                    api: "factory<IGraphicsCaptureItemInterop>",
+                    hresult: e.code().0,
+                }
+            })?;
 
         let item: GraphicsCaptureItem =
             unsafe { interop.CreateForMonitor(HMONITOR(hmonitor as *mut c_void)) }.map_err(
@@ -252,38 +252,38 @@ impl WgcMonitorSession {
             Condvar::new(),
         ));
         let slot_cb = Arc::clone(&live_slot);
-        let handler = TypedEventHandler::<
-            Direct3D11CaptureFramePool,
-            windows::core::IInspectable,
-        >::new(move |pool, _args| {
-            let Some(pool) = pool.as_ref() else {
-                return Ok(());
-            };
-            // Drain all queued frames on the pool, keeping only the newest VRAM surface handle
-            let mut newest: Option<Direct3D11CaptureFrame> = None;
-            while let Ok(next) = pool.TryGetNextFrame() {
-                if let Some(prev) = newest.replace(next) {
-                    let _ = prev.Close();
-                }
-            }
-            if let Some(frame) = newest {
-                let (lock, cvar) = &*slot_cb;
-                if let Ok(mut guard) = lock.lock() {
-                    if guard.closed {
-                        let _ = frame.Close();
+        let handler =
+            TypedEventHandler::<Direct3D11CaptureFramePool, windows::core::IInspectable>::new(
+                move |pool, _args| {
+                    let Some(pool) = pool.as_ref() else {
                         return Ok(());
+                    };
+                    // Drain all queued frames on the pool, keeping only the newest VRAM surface handle
+                    let mut newest: Option<Direct3D11CaptureFrame> = None;
+                    while let Ok(next) = pool.TryGetNextFrame() {
+                        if let Some(prev) = newest.replace(next) {
+                            let _ = prev.Close();
+                        }
                     }
-                    if let Some(old) = guard.latest_gpu_frame.replace(frame) {
-                        let _ = old.Close();
+                    if let Some(frame) = newest {
+                        let (lock, cvar) = &*slot_cb;
+                        if let Ok(mut guard) = lock.lock() {
+                            if guard.closed {
+                                let _ = frame.Close();
+                                return Ok(());
+                            }
+                            if let Some(old) = guard.latest_gpu_frame.replace(frame) {
+                                let _ = old.Close();
+                            }
+                            guard.seq = guard.seq.wrapping_add(1);
+                            cvar.notify_all();
+                        } else {
+                            let _ = frame.Close();
+                        }
                     }
-                    guard.seq = guard.seq.wrapping_add(1);
-                    cvar.notify_all();
-                } else {
-                    let _ = frame.Close();
-                }
-            }
-            Ok(())
-        });
+                    Ok(())
+                },
+            );
 
         if let Err(e) = frame_pool.FrameArrived(&handler) {
             let _ = session.Close();
@@ -453,12 +453,11 @@ impl WgcMonitorSession {
                 api: "IDirect3DSurface::cast<IDirect3DDxgiInterfaceAccess>",
                 hresult: e.code().0,
             })?;
-        let tex: ID3D11Texture2D = unsafe { access.GetInterface() }.map_err(|e| {
-            CaptureError::Dxgi {
+        let tex: ID3D11Texture2D =
+            unsafe { access.GetInterface() }.map_err(|e| CaptureError::Dxgi {
                 api: "IDirect3DDxgiInterfaceAccess::GetInterface<ID3D11Texture2D>",
                 hresult: e.code().0,
-            }
-        })?;
+            })?;
 
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { tex.GetDesc(&mut desc) };
@@ -524,10 +523,14 @@ impl WgcMonitorSession {
             ephemeral_staging.as_ref().unwrap()
         };
 
-        let ctx = self.shared_dev.context.lock().map_err(|_| CaptureError::Dxgi {
-            api: "WGC::context_lock",
-            hresult: -1,
-        })?;
+        let ctx = self
+            .shared_dev
+            .context
+            .lock()
+            .map_err(|_| CaptureError::Dxgi {
+                api: "WGC::context_lock",
+                hresult: -1,
+            })?;
         unsafe { ctx.CopyResource(staging, &tex) };
 
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
@@ -604,8 +607,7 @@ impl Drop for WgcMonitorSession {
 // MTA WinRT/D3D11 objects, and each session is checked out exclusively to a single thread at a time.
 unsafe impl Send for WgcMonitorSession {}
 
-static WARM_RING_POOL: OnceLock<Mutex<HashMap<(isize, bool), WgcMonitorSession>>> =
-    OnceLock::new();
+static WARM_RING_POOL: OnceLock<Mutex<HashMap<(isize, bool), WgcMonitorSession>>> = OnceLock::new();
 
 fn ring_pool() -> &'static Mutex<HashMap<(isize, bool), WgcMonitorSession>> {
     WARM_RING_POOL.get_or_init(|| Mutex::new(HashMap::new()))

@@ -53,7 +53,13 @@ impl Render for CombineImagesView {
                     .bg(rgb(0x272C38))
                     .rounded(px(6.0))
                     .text_xs()
-                    .child(format!("#{} {} ({}x{})", idx + 1, label, bmp.width(), bmp.height())),
+                    .child(format!(
+                        "#{} {} ({}x{})",
+                        idx + 1,
+                        label,
+                        bmp.width(),
+                        bmp.height()
+                    )),
             );
         }
 
@@ -83,7 +89,11 @@ impl Render for CombineImagesView {
                             .px(px(10.0))
                             .py(px(6.0))
                             .rounded(px(4.0))
-                            .bg(if is_horiz { rgb(0x2563EB) } else { rgb(0x334155) })
+                            .bg(if is_horiz {
+                                rgb(0x2563EB)
+                            } else {
+                                rgb(0x334155)
+                            })
                             .cursor_pointer()
                             .text_xs()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -98,7 +108,11 @@ impl Render for CombineImagesView {
                             .px(px(10.0))
                             .py(px(6.0))
                             .rounded(px(4.0))
-                            .bg(if !is_horiz { rgb(0x2563EB) } else { rgb(0x334155) })
+                            .bg(if !is_horiz {
+                                rgb(0x2563EB)
+                            } else {
+                                rgb(0x334155)
+                            })
                             .cursor_pointer()
                             .text_xs()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -147,10 +161,10 @@ impl Render for CombineImagesView {
                                     .map(|d| d.as_secs())
                                     .unwrap_or(0);
                                 let out = out_dir.join(format!("Combined_{ts}.png"));
-                                let save_res = combined
-                                    .to_png_bytes()
-                                    .map_err(|e| e.to_string())
-                                    .and_then(|b| std::fs::write(&out, b).map_err(|e| e.to_string()));
+                                let save_res =
+                                    combined.to_png_bytes().map_err(|e| e.to_string()).and_then(
+                                        |b| std::fs::write(&out, b).map_err(|e| e.to_string()),
+                                    );
                                 match save_res {
                                     Ok(()) => {
                                         this.status = format!(
@@ -170,6 +184,11 @@ impl Render for CombineImagesView {
                     ),
             )
             .child(strip)
-            .child(div().text_xs().text_color(rgb(0x94A3B8)).child(self.status.clone()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x94A3B8))
+                    .child(self.status.clone()),
+            )
     }
 }

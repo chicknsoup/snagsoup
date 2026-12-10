@@ -480,7 +480,8 @@ impl EffectsGalleryState {
                     ..
                 } = &mut entry.config
                 {
-                    if let Some(sel) = selection_hint.filter(|r| r.width >= 16.0 && r.height >= 16.0)
+                    if let Some(sel) =
+                        selection_hint.filter(|r| r.width >= 16.0 && r.height >= 16.0)
                     {
                         *x = sel.x.clamp(0.0, (base_w.saturating_sub(16)) as f64).round();
                         *y = sel.y.clamp(0.0, (base_h.saturating_sub(16)) as f64).round();
@@ -717,14 +718,8 @@ mod tests {
             60,
         );
         assert_eq!(moved, RectF::new(30.0, 20.0, 40.0, 30.0));
-        let resized = EffectsGalleryState::drag_spotlight_rect(
-            moved,
-            EffectGizmoPart::SE,
-            8.0,
-            6.0,
-            80,
-            60,
-        );
+        let resized =
+            EffectsGalleryState::drag_spotlight_rect(moved, EffectGizmoPart::SE, 8.0, 6.0, 80, 60);
         assert_eq!(resized, RectF::new(30.0, 20.0, 48.0, 36.0));
 
         // 4. Click Border again -> OFF, then click Spotlight again -> OFF -> exact original 80x60 bitmap restored!

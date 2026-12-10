@@ -83,8 +83,14 @@ fn parse_args() -> (LaunchMode, ThemeMode) {
             "-V" | "--version" => mode = Some(LaunchMode::Version),
             "-h" | "--help" => mode = Some(LaunchMode::Help),
             "--scroll-helper" => {
-                let hwnd = args.get(i + 1).and_then(|s| s.parse::<isize>().ok()).unwrap_or(0);
-                let dy = args.get(i + 2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(-120);
+                let hwnd = args
+                    .get(i + 1)
+                    .and_then(|s| s.parse::<isize>().ok())
+                    .unwrap_or(0);
+                let dy = args
+                    .get(i + 2)
+                    .and_then(|s| s.parse::<i32>().ok())
+                    .unwrap_or(-120);
                 mode = Some(LaunchMode::ScrollHelper { hwnd, dy });
                 i += 2;
             }
@@ -116,16 +122,27 @@ fn parse_args() -> (LaunchMode, ThemeMode) {
 }
 
 fn print_help() {
-    println!("{} — High-Performance Screen Capture & Editor", snagsoup_ui::APP_TITLE);
+    println!(
+        "{} — High-Performance Screen Capture & Editor",
+        snagsoup_ui::APP_TITLE
+    );
     println!("Usage: snagsoup [OPTIONS] [FILE.snagx]");
     println!("  (default)                      Launch SnagSoup Capture App window");
-    println!("  --tray                         Run Tier 0 lightweight Win32 tray + hotkey daemon (< 14 MB)");
+    println!(
+        "  --tray                         Run Tier 0 lightweight Win32 tray + hotkey daemon (< 14 MB)"
+    );
     println!("  --editor [FILE.snagx]          Launch GPUI Editor window");
     println!("  --capture                      Launch 3-tab GPUI Capture window");
     println!("  --oneclick                     Launch OneClick top-edge floating capture widget");
-    println!("  --scroll-helper <hwnd> <dy>    Send single scroll pulse to elevated window and exit");
-    println!("  --check-mem                    Measure Tier 0 idle memory via K32GetProcessMemoryInfo and exit");
-    println!("  --light / --dark               Select Snagit 2022 Light (default) or modern Dark theme");
+    println!(
+        "  --scroll-helper <hwnd> <dy>    Send single scroll pulse to elevated window and exit"
+    );
+    println!(
+        "  --check-mem                    Measure Tier 0 idle memory via K32GetProcessMemoryInfo and exit"
+    );
+    println!(
+        "  --light / --dark               Select Snagit 2022 Light (default) or modern Dark theme"
+    );
     println!("  --version / --help             Print version or usage");
 }
 

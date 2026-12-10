@@ -170,7 +170,11 @@ impl ColorRgba {
 
 impl fmt::Display for ColorRgba {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "#{:02X}{:02X}{:02X}{:02X}", self.a, self.r, self.g, self.b)
+        write!(
+            f,
+            "#{:02X}{:02X}{:02X}{:02X}",
+            self.a, self.r, self.g, self.b
+        )
     }
 }
 
@@ -235,9 +239,9 @@ pub mod opt_point_str_serde {
     ) -> std::result::Result<Option<PointF>, D::Error> {
         let opt = Option::<String>::deserialize(deserializer)?;
         match opt {
-            Some(s) if !s.trim().is_empty() => {
-                PointF::from_snagit_str(&s).map(Some).map_err(serde::de::Error::custom)
-            }
+            Some(s) if !s.trim().is_empty() => PointF::from_snagit_str(&s)
+                .map(Some)
+                .map_err(serde::de::Error::custom),
             _ => Ok(None),
         }
     }

@@ -71,7 +71,11 @@ pub fn export_raster_bytes(
 pub fn import_raster_bytes(bytes: &[u8]) -> Result<TiledBitmap> {
     let dyn_img = image::load_from_memory(bytes)?;
     let rgba = dyn_img.to_rgba8();
-    Ok(TiledBitmap::from_rgba(rgba.width(), rgba.height(), rgba.as_raw())?)
+    Ok(TiledBitmap::from_rgba(
+        rgba.width(),
+        rgba.height(),
+        rgba.as_raw(),
+    )?)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -85,7 +89,9 @@ pub enum PdfPageSize {
 /// Each page is `(width, height, rgba8)` embedded as a JPEG image stream sized to `page_size`.
 pub fn export_pdf_bytes(pages: &[(u32, u32, Vec<u8>)], page_size: PdfPageSize) -> Result<Vec<u8>> {
     if pages.is_empty() {
-        return Err(ExportError::InvalidInput("PDF requires at least 1 page".into()));
+        return Err(ExportError::InvalidInput(
+            "PDF requires at least 1 page".into(),
+        ));
     }
 
     let mut pdf = Pdf::new();
@@ -107,7 +113,8 @@ pub fn export_pdf_bytes(pages: &[(u32, u32, Vec<u8>)], page_size: PdfPageSize) -
         page_ids.push(page_id);
 
         // Encode RGB JPEG stream for compact, universal PDF embedding
-        let jpeg_bytes = export_raster_bytes(*w, *h, rgba, RasterExportFormat::Jpeg { quality: 92 })?;
+        let jpeg_bytes =
+            export_raster_bytes(*w, *h, rgba, RasterExportFormat::Jpeg { quality: 92 })?;
 
         let (pw_pt, ph_pt, draw_x, draw_y, draw_w, draw_h) = match page_size {
             PdfPageSize::AutoFit { dpi } => {
@@ -349,7 +356,9 @@ pub struct AnimatedGifExporter;
 impl AnimatedGifExporter {
     pub fn export(frames: &[GifFrameInput], preset: &GifExportPreset) -> Result<GifExportReport> {
         if frames.is_empty() {
-            return Err(ExportError::InvalidInput("GIF requires at least 1 frame".into()));
+            return Err(ExportError::InvalidInput(
+                "GIF requires at least 1 frame".into(),
+            ));
         }
 
         // Resolve target dimensions respecting preset max_width / max_height
@@ -425,15 +434,17 @@ impl AnimatedGifExporter {
             for (rgba, delay_cs) in &merged {
                 let nq = NeuQuant::new(10, 256, rgba);
                 let palette = nq.color_map_rgb();
-                let indices = quantize_with_dither(rgba, dst_w as usize, dst_h as usize, &nq, &palette, dither);
-
-                let mut frame = gif::Frame::from_palette_pixels(
-                    dst_w,
-                    dst_h,
-                    indices,
-                    palette,
-                    None,
+                let indices = quantize_with_dither(
+                    rgba,
+                    dst_w as usize,
+                    dst_h as usize,
+                    &nq,
+                    &palette,
+                    dither,
                 );
+
+                let mut frame =
+                    gif::Frame::from_palette_pixels(dst_w, dst_h, indices, palette, None);
                 frame.delay = *delay_cs;
                 encoder.write_frame(&frame)?;
             }

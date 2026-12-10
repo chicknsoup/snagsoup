@@ -15,7 +15,10 @@ use tiny_skia::{
 pub fn extract_object_text(obj: &CaptureObject) -> (String, TextRenderOptions) {
     let opacity = (obj.opacity.unwrap_or(100.0) as f32 / 100.0).clamp(0.0, 1.0);
     let mut opts = TextRenderOptions {
-        font_family: obj.font_family.clone().unwrap_or_else(|| "Arial".to_string()),
+        font_family: obj
+            .font_family
+            .clone()
+            .unwrap_or_else(|| "Arial".to_string()),
         font_size: obj.font_size.unwrap_or(18.0).max(8.0) as f32,
         color: obj
             .extra
@@ -48,7 +51,9 @@ pub fn extract_object_text(obj: &CaptureObject) -> (String, TextRenderOptions) {
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         h_align: HorizontalAlign::from_snagit_str(
-            obj.extra.get("ToolHorizontalAlign").and_then(|v| v.as_str()),
+            obj.extra
+                .get("ToolHorizontalAlign")
+                .and_then(|v| v.as_str()),
         ),
         v_align: VerticalAlign::from_snagit_str(
             obj.extra.get("ToolVerticalAlign").and_then(|v| v.as_str()),
@@ -91,11 +96,12 @@ pub fn build_unified_callout_path(rect: Rect, tails: &[PointF], shape: &str) -> 
         return PathBuilder::from_oval(rect);
     }
     if tails.is_empty() {
-        let rad = if shape.contains("Rounded") || shape.contains("Balloon") || shape.contains("Speech") {
-            rect.width().min(rect.height()) * 0.15
-        } else {
-            0.0
-        };
+        let rad =
+            if shape.contains("Rounded") || shape.contains("Balloon") || shape.contains("Speech") {
+                rect.width().min(rect.height()) * 0.15
+            } else {
+                0.0
+            };
         return build_rounded_rect_path(rect, rad);
     }
 
@@ -146,7 +152,11 @@ pub fn build_unified_callout_path(rect: Rect, tails: &[PointF], shape: &str) -> 
     pb.move_to(x0, y0);
 
     for edge in 0u8..4u8 {
-        let mut on_edge: Vec<EdgeTail> = edge_tails.iter().copied().filter(|e| e.edge == edge).collect();
+        let mut on_edge: Vec<EdgeTail> = edge_tails
+            .iter()
+            .copied()
+            .filter(|e| e.edge == edge)
+            .collect();
         on_edge.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap_or(std::cmp::Ordering::Equal));
 
         for et in on_edge {
@@ -191,8 +201,15 @@ pub fn build_unified_callout_path(rect: Rect, tails: &[PointF], shape: &str) -> 
 
 /// Renders a Snagit Callout (unified body + 1..N tails, optional gradient, drop shadow, and internal text).
 pub fn render_callout(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transform) {
-    let Some(r) = object_bounds_rectf(obj) else { return };
-    let Some(rect) = Rect::from_xywh(r.x as f32, r.y as f32, (r.width as f32).max(4.0), (r.height as f32).max(4.0)) else {
+    let Some(r) = object_bounds_rectf(obj) else {
+        return;
+    };
+    let Some(rect) = Rect::from_xywh(
+        r.x as f32,
+        r.y as f32,
+        (r.width as f32).max(4.0),
+        (r.height as f32).max(4.0),
+    ) else {
         return;
     };
 
@@ -286,15 +303,25 @@ pub fn render_callout(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Trans
 
 /// Renders a Rich Text object with optional background fill and crisp outer text outline (`TextOutlineWidth`).
 pub fn render_text_object(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transform) {
-    let Some(r) = object_bounds_rectf(obj) else { return };
+    let Some(r) = object_bounds_rectf(obj) else {
+        return;
+    };
     let t = object_transform(obj, transform);
 
     if let Some(bg) = obj.background_color {
         if bg.a > 0 {
-            if let Some(rect) = Rect::from_xywh(r.x as f32, r.y as f32, (r.width as f32).max(1.0), (r.height as f32).max(1.0)) {
+            if let Some(rect) = Rect::from_xywh(
+                r.x as f32,
+                r.y as f32,
+                (r.width as f32).max(1.0),
+                (r.height as f32).max(1.0),
+            ) {
                 let path = PathBuilder::from_rect(rect);
                 let mut fill = Paint::default();
-                fill.set_color(to_skia_color(bg, (obj.opacity.unwrap_or(100.0) as f32 / 100.0).clamp(0.0, 1.0)));
+                fill.set_color(to_skia_color(
+                    bg,
+                    (obj.opacity.unwrap_or(100.0) as f32 / 100.0).clamp(0.0, 1.0),
+                ));
                 pixmap.fill_path(&path, &fill, FillRule::Winding, t, None);
             }
         }
@@ -435,7 +462,9 @@ pub fn draw_svg_stamp(
     svg_bytes: &[u8],
     transform: Transform,
 ) {
-    let Some(r) = object_bounds_rectf(obj) else { return };
+    let Some(r) = object_bounds_rectf(obj) else {
+        return;
+    };
     let w = (r.width.round() as u32).max(1);
     let h = (r.height.round() as u32).max(1);
     if let Some(stamp_pm) = render_svg_stamp_to_pixmap(svg_bytes, w, h) {

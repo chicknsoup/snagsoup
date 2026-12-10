@@ -241,6 +241,9 @@ mod tests {
         let pen = get_bmp(ToolMode::Pen);
         assert!(pen.hotspot_x < pen.width / 2 && pen.hotspot_y > pen.height / 2);
         let step = get_bmp(ToolMode::Step);
-        assert_eq!((step.hotspot_x, step.hotspot_y), (sys_sz_100 / 2, sys_sz_100 / 2));
+        assert_eq!(
+            (step.hotspot_x, step.hotspot_y),
+            (sys_sz_100 / 2, sys_sz_100 / 2)
+        );
     }
 }

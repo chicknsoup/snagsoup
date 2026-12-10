@@ -24,7 +24,9 @@ pub use ocr::{
     recognize_rgba_with_progress, OcrDocument, OcrLine, OcrWord,
 };
 pub use simplify_sui::auto_simplify;
-pub use smart_move::{detect_smart_objects, lift_smart_object, lift_smart_object_unrecorded, SmartElement};
+pub use smart_move::{
+    detect_smart_objects, lift_smart_object, lift_smart_object_unrecorded, SmartElement,
+};
 pub use xliff::{export_snagx_to_xliff, import_xliff_to_snagx, TranslationIssue};
 
 #[cfg(test)]
@@ -187,11 +189,15 @@ mod tests {
             "Expected clean URL without extra spaces, got:\n{grabbed}"
         );
         assert!(
-            grabbed.contains("Việt Nam") && grabbed.contains("màn hình") && grabbed.contains("sắc nét"),
+            grabbed.contains("Việt Nam")
+                && grabbed.contains("màn hình")
+                && grabbed.contains("sắc nét"),
             "Expected exact Vietnamese diacritics, got:\n{grabbed}"
         );
         assert!(
-            grabbed.contains("KernelSU") && grabbed.contains("Supported") && grabbed.contains("4 days ago"),
+            grabbed.contains("KernelSU")
+                && grabbed.contains("Supported")
+                && grabbed.contains("4 days ago"),
             "Expected dark-mode badge text recognized cleanly, got:\n{grabbed}"
         );
     }
@@ -242,7 +248,10 @@ mod tests {
 
         // 1. Detect smart objects
         let detected = detect_smart_objects(&bmp);
-        assert!(!detected.is_empty(), "Expected SmartObjectDetector to find button");
+        assert!(
+            !detected.is_empty(),
+            "Expected SmartObjectDetector to find button"
+        );
 
         // 2. Lift button + verify gradient inpainting accuracy (< 2/255 mean error!)
         let mut session = DocumentSession::new(SnagxPage::default(), bmp);
@@ -358,7 +367,9 @@ mod tests {
         };
 
         let xml = export_snagx_to_xliff(&archive, "en-US", "vi-VN").unwrap();
-        assert!(xml.contains("id=\"c1\"") && xml.contains("id=\"c2\"") && xml.contains("id=\"c3\""));
+        assert!(
+            xml.contains("id=\"c1\"") && xml.contains("id=\"c2\"") && xml.contains("id=\"c3\"")
+        );
 
         // Replace empty targets with Vietnamese translations (c2 deliberately 2.5x longer -> overflow!)
         let translated_xml = xml
@@ -430,7 +441,10 @@ mod tests {
         .expect("recognize_rgba_with_progress");
 
         assert!(doc.text.to_ascii_lowercase().contains("progress"));
-        assert!(updates.len() >= 2, "expected multiple progress stages, got {updates:?}");
+        assert!(
+            updates.len() >= 2,
+            "expected multiple progress stages, got {updates:?}"
+        );
         for pair in updates.windows(2) {
             assert!(
                 pair[1].0 >= pair[0].0,

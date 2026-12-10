@@ -51,12 +51,7 @@ impl GuidelineResolution {
 }
 
 fn normalize_rect(a: PhysicalPoint, b: PhysicalPoint) -> PhysicalRect {
-    PhysicalRect::new(
-        a.x.min(b.x),
-        a.y.min(b.y),
-        a.x.max(b.x),
-        a.y.max(b.y),
-    )
+    PhysicalRect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
 }
 
 /// Concrete selection target to extract from a `CapturedFrame` or Clipboard.
@@ -170,18 +165,21 @@ impl SelectionSession {
             }
             SelectionTarget::Fullscreen { monitor_index } => {
                 let rect = match (monitor_index, topology) {
-                    (Some(idx), Some(topo)) => topo
-                        .monitors
-                        .get(*idx)
-                        .ok_or(CaptureError::InvalidBounds)?
-                        .physical_rect,
+                    (Some(idx), Some(topo)) => {
+                        topo.monitors
+                            .get(*idx)
+                            .ok_or(CaptureError::InvalidBounds)?
+                            .physical_rect
+                    }
                     _ => frame.bounds,
                 };
                 crop_rect(frame, rect)
             }
             SelectionTarget::Freehand { polygon } => extract_freehand(frame, polygon),
             SelectionTarget::MultipleArea { rects } => extract_multiple_area(frame, rects),
-            SelectionTarget::Clipboard => extract_from_clipboard()?.ok_or(CaptureError::InvalidBounds),
+            SelectionTarget::Clipboard => {
+                extract_from_clipboard()?.ok_or(CaptureError::InvalidBounds)
+            }
         }
     }
 }
@@ -283,8 +281,8 @@ pub fn point_in_polygon(px: f64, py: f64, polygon: &[PhysicalPoint]) -> bool {
         let xj = polygon[j].x as f64;
         let yj = polygon[j].y as f64;
 
-        let intersects = ((yi > py) != (yj > py))
-            && (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-12) + xi);
+        let intersects =
+            ((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-12) + xi);
         if intersects {
             inside = !inside;
         }
@@ -408,8 +406,8 @@ mod tests {
         assert_eq!(r16_9.width(), 160);
         assert_eq!(r16_9.height(), 90);
 
-        let r1_1 = GuidelineResolution::Aspect1x1
-            .constrain_rect(anchor, PhysicalPoint { x: 150, y: 300 });
+        let r1_1 =
+            GuidelineResolution::Aspect1x1.constrain_rect(anchor, PhysicalPoint { x: 150, y: 300 });
         assert_eq!(r1_1.width(), 50);
         assert_eq!(r1_1.height(), 50);
 
@@ -428,12 +426,9 @@ mod tests {
             PhysicalPoint { x: 80, y: 20 },
             PhysicalPoint { x: 50, y: 80 },
         ];
-        let res = SelectionSession::extract(
-            &frame,
-            None,
-            &SelectionTarget::Freehand { polygon: poly },
-        )
-        .expect("freehand extract");
+        let res =
+            SelectionSession::extract(&frame, None, &SelectionTarget::Freehand { polygon: poly })
+                .expect("freehand extract");
 
         assert_eq!(res.width, 60);
         assert_eq!(res.height, 60);

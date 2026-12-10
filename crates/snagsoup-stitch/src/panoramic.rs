@@ -130,7 +130,9 @@ impl PanoramicSession {
         if tw == 0 || th == 0 || max_w == 0 || max_h == 0 {
             return None;
         }
-        let scale = (max_w as f64 / tw as f64).min(max_h as f64 / th as f64).min(1.0);
+        let scale = (max_w as f64 / tw as f64)
+            .min(max_h as f64 / th as f64)
+            .min(1.0);
         let pw = ((tw as f64 * scale).round() as u32).max(1);
         let ph = ((th as f64 * scale).round() as u32).max(1);
 
@@ -182,8 +184,7 @@ impl PanoramicSession {
                 let dst_y = (wy - self.min_y) as usize;
                 let s_off = (src_ly * TILE_SIZE as usize + src_lx) * 4;
                 let d_off = (dst_y * out_w + dst_x) * 4;
-                rgba[d_off..d_off + span_w * 4]
-                    .copy_from_slice(&tile[s_off..s_off + span_w * 4]);
+                rgba[d_off..d_off + span_w * 4].copy_from_slice(&tile[s_off..s_off + span_w * 4]);
             }
         }
 
@@ -210,10 +211,9 @@ impl PanoramicSession {
                 let src_x = (wx0 - origin_x) as usize;
                 let dst_lx = (wx0 - tile_x0) as usize;
 
-                let tile = self
-                    .tiles
-                    .entry((tx, ty))
-                    .or_insert_with(|| vec![0u8; TILE_BYTES].into_boxed_slice().try_into().unwrap());
+                let tile = self.tiles.entry((tx, ty)).or_insert_with(|| {
+                    vec![0u8; TILE_BYTES].into_boxed_slice().try_into().unwrap()
+                });
 
                 for wy in wy0..wy1 {
                     let src_y = (wy - origin_y) as usize;
@@ -290,7 +290,10 @@ mod tests {
             let outcome = session
                 .push_frame(sample_world_patch(cur_x, cur_y, view_w, view_h))
                 .unwrap();
-            assert!(matches!(outcome, PushOutcome::Stitched { dx: 0, dy: 200, .. }));
+            assert!(matches!(
+                outcome,
+                PushOutcome::Stitched { dx: 0, dy: 200, .. }
+            ));
         }
 
         // Leg 2: pan right 1500 px in 10 steps of 150 px
@@ -299,7 +302,10 @@ mod tests {
             let outcome = session
                 .push_frame(sample_world_patch(cur_x, cur_y, view_w, view_h))
                 .unwrap();
-            assert!(matches!(outcome, PushOutcome::Stitched { dx: 150, dy: 0, .. }));
+            assert!(matches!(
+                outcome,
+                PushOutcome::Stitched { dx: 150, dy: 0, .. }
+            ));
         }
 
         let (tw, th) = session.dimensions();

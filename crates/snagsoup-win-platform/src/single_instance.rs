@@ -209,8 +209,14 @@ pub fn notify_existing_instance_with_guid(guid: &str, cmd: &InstanceCommand) -> 
     // message-only IPC window is still finishing creation.
     let mut target_hwnd: HWND = null_mut();
     for _ in 0..8 {
-        target_hwnd =
-            unsafe { FindWindowExW(HWND_MESSAGE, null_mut(), win_name.as_ptr(), win_name.as_ptr()) };
+        target_hwnd = unsafe {
+            FindWindowExW(
+                HWND_MESSAGE,
+                null_mut(),
+                win_name.as_ptr(),
+                win_name.as_ptr(),
+            )
+        };
         if !target_hwnd.is_null() {
             break;
         }
@@ -346,8 +352,9 @@ unsafe extern "system" fn ipc_wnd_proc(
         WM_COPYDATA if lparam != 0 => {
             let cds = unsafe { &*(lparam as *const COPYDATASTRUCT) };
             if cds.dwData == SNAGSOUP_IPC_MAGIC && !cds.lpData.is_null() && cds.cbData <= 16_384 {
-                let slice =
-                    unsafe { std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize) };
+                let slice = unsafe {
+                    std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize)
+                };
                 if let Ok(text) = std::str::from_utf8(slice) {
                     if let Some(cmd) = InstanceCommand::decode_wire(text) {
                         THREAD_IPC_TX.with(|cell| {
@@ -418,7 +425,10 @@ mod tests {
             &InstanceCommand::OpenEditor(Some(sample_path.clone())),
         ));
 
-        assert_eq!(guard.try_recv(), Some(InstanceCommand::ActivateCaptureWindow));
+        assert_eq!(
+            guard.try_recv(),
+            Some(InstanceCommand::ActivateCaptureWindow)
+        );
         assert_eq!(
             guard.try_recv(),
             Some(InstanceCommand::OpenEditor(Some(sample_path)))

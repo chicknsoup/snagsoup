@@ -118,7 +118,9 @@ mod tests {
     fn hdr_scrgb_tonemap_produces_valid_srgb_without_clipping() {
         // 2x1 HDR pixels: (0.0, 0.5, 1.0, 1.0) and (4.0, 0.0, 0.25, 1.0)
         let mut src = Vec::new();
-        for bits in [0x0000u16, 0x3800, 0x3C00, 0x3C00, 0x4400, 0x0000, 0x3400, 0x3C00] {
+        for bits in [
+            0x0000u16, 0x3800, 0x3C00, 0x3C00, 0x4400, 0x0000, 0x3400, 0x3C00,
+        ] {
             src.extend_from_slice(&bits.to_le_bytes());
         }
         let rgba = tonemap_scrgb_f16_to_rgba8(&src, 2, 1, 16, 80.0);

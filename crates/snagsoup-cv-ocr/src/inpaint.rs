@@ -265,12 +265,7 @@ fn fit_1d_linear(samples: &[(f32, f32, [f32; 4])], along_x: bool) -> ([f32; 4], 
         }
     }
     let mean_t = sum_t / n;
-    let mean_c = [
-        sum_c[0] / n,
-        sum_c[1] / n,
-        sum_c[2] / n,
-        sum_c[3] / n,
-    ];
+    let mean_c = [sum_c[0] / n, sum_c[1] / n, sum_c[2] / n, sum_c[3] / n];
 
     let mut denom = 0.0f32;
     let mut numer = [0.0f32; 4];

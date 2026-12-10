@@ -237,7 +237,11 @@ impl Render for RecordingHudView {
                                 this.record_mic = !this.record_mic;
                                 cx.notify();
                             }))
-                            .child(if self.record_mic { "Mic: ON" } else { "Mic: OFF" }),
+                            .child(if self.record_mic {
+                                "Mic: ON"
+                            } else {
+                                "Mic: OFF"
+                            }),
                     )
                     .child(
                         div()
@@ -245,7 +249,13 @@ impl Render for RecordingHudView {
                             .h(px(8.0))
                             .rounded(px(4.0))
                             .bg(rgb(0x111317))
-                            .child(div().w(px(level_px)).h(px(8.0)).rounded(px(4.0)).bg(rgb(0x22C55E))),
+                            .child(
+                                div()
+                                    .w(px(level_px))
+                                    .h(px(8.0))
+                                    .rounded(px(4.0))
+                                    .bg(rgb(0x22C55E)),
+                            ),
                     )
                     .child(
                         div()

@@ -1,7 +1,5 @@
 use crate::error::{ModelError, Result};
-use crate::geometry::{
-    opt_point_str_serde, opt_vec_point_str_serde, ColorRgba, PointF,
-};
+use crate::geometry::{opt_point_str_serde, opt_vec_point_str_serde, ColorRgba, PointF};
 use crate::tools::ToolMode;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
@@ -123,9 +121,17 @@ pub struct GradientBackground {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SimplifySettings {
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bool_or_int")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "opt_bool_or_int"
+    )]
     pub is_locked: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bool_or_int")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "opt_bool_or_int"
+    )]
     pub show_original: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub simplify_opacity: Option<f64>,
@@ -171,9 +177,17 @@ pub struct CaptureObject {
     pub rotation_angle: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_priority: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bool_or_int")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "opt_bool_or_int"
+    )]
     pub is_locked: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bool_or_int")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "opt_bool_or_int"
+    )]
     pub is_flattened: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
@@ -185,7 +199,11 @@ pub struct CaptureObject {
     pub background_color: Option<ColorRgba>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow_color: Option<ColorRgba>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bool_or_int")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "opt_bool_or_int"
+    )]
     pub drop_shadow_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow_blur: Option<f64>,
@@ -255,7 +273,11 @@ pub struct Section {
         with = "opt_point_str_serde"
     )]
     pub end_point: Option<PointF>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bool_or_int")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "opt_bool_or_int"
+    )]
     pub is_locked: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_required_version: Option<String>,

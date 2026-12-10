@@ -22,16 +22,18 @@ pub use player_decoder::{
     extract_video_frame_rgba, probe_video_metadata,
 };
 pub use recorder::{HNS_PER_SECOND, Mp4RecorderConfig, Mp4SinkWriter, TimestampOffsetter};
-pub use recovery::{CrashSafeRecorder, DisasterRecoveryManager, RecoveredRecording, RecoveryJournal};
+pub use recovery::{
+    CrashSafeRecorder, DisasterRecoveryManager, RecoveredRecording, RecoveryJournal,
+};
+use std::fmt;
+use std::sync::OnceLock;
 pub use trimmer::{CutInterval, map_timestamp_with_cuts, merge_cut_intervals, trim_mp4_intervals};
 pub use video_from_images::VideoFromImagesSession;
 pub use webcam::{
     PipCorner, PipShape, WebcamDeviceInfo, WebcamOverlayMode, composite_webcam_pip,
     enumerate_webcams,
 };
-use std::fmt;
-use std::sync::OnceLock;
-use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFStartup, MFSTARTUP_NOSOCKET};
+use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_NOSOCKET, MFStartup};
 
 static MF_INIT: OnceLock<Result<(), i32>> = OnceLock::new();
 

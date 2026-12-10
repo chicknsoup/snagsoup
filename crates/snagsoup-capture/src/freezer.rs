@@ -219,7 +219,10 @@ impl ScreenFreezer {
     }
 
     /// Capture one monitor via **WGC -> per-adapter DXGI (non-zero verified) -> per-monitor GDI (`CreateDCW`) -> virtual GDI**.
-    fn capture_single_monitor(&mut self, monitor: &MonitorInfo) -> Result<CapturedFrame, CaptureError> {
+    fn capture_single_monitor(
+        &mut self,
+        monitor: &MonitorInfo,
+    ) -> Result<CapturedFrame, CaptureError> {
         let bounds = monitor.physical_rect;
         let expected_w = bounds.width() as u32;
         let expected_h = bounds.height() as u32;
@@ -409,7 +412,9 @@ mod tests {
                 assert!(primary_checked, "expected a primary monitor in topology");
             }
             Err(CaptureError::AccessDenied) => {
-                eprintln!("Skipping live per-monitor assertion: host desktop is locked/non-interactive");
+                eprintln!(
+                    "Skipping live per-monitor assertion: host desktop is locked/non-interactive"
+                );
             }
             Err(other) => panic!("unexpected freeze_all_monitors_separately error: {other:?}"),
         }
@@ -514,7 +519,9 @@ mod tests {
             use windows_sys::Win32::Graphics::Gdi::{
                 BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, PAINTSTRUCT,
             };
-            use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_ERASEBKGND, WM_PAINT};
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                DefWindowProcW, WM_ERASEBKGND, WM_PAINT,
+            };
             match msg {
                 WM_ERASEBKGND => 1,
                 WM_PAINT => unsafe {

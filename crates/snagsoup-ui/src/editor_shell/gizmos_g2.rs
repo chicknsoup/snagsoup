@@ -393,42 +393,158 @@ pub struct StampSearcher {
 
 impl Default for StampSearcher {
     fn default() -> Self {
-        let mk = |id: &str, name: &str, badge: &'static str, accent_hex: u32, cat: &str, kw: &[&str]| {
-            StampEntry {
-                id: id.into(),
-                name: name.into(),
-                badge,
-                accent_hex,
-                category: cat.into(),
-                keywords: kw.iter().map(|s| (*s).into()).collect(),
-                svg_markup: format!(r#"<svg xmlns="http://www.w3.org/2000/svg" data-id="{id}"/>"#),
-            }
-        };
+        let mk =
+            |id: &str, name: &str, badge: &'static str, accent_hex: u32, cat: &str, kw: &[&str]| {
+                StampEntry {
+                    id: id.into(),
+                    name: name.into(),
+                    badge,
+                    accent_hex,
+                    category: cat.into(),
+                    keywords: kw.iter().map(|s| (*s).into()).collect(),
+                    svg_markup: format!(
+                        r#"<svg xmlns="http://www.w3.org/2000/svg" data-id="{id}"/>"#
+                    ),
+                }
+            };
         Self {
             stamps: vec![
-                mk("sym-check", "Checkmark", "✓", 0x16A34A, "Symbols", &["ok", "done", "pass", "tick"]),
-                mk("sym-cross", "Cross", "✕", 0xDC2626, "Symbols", &["no", "fail", "error", "wrong"]),
-                mk("sym-warn", "Warning", "⚠", 0xF59E0B, "Symbols", &["alert", "caution", "danger"]),
-                mk("sym-info", "Info", "i", 0x2563EB, "Symbols", &["help", "note", "information"]),
-                mk("sym-question", "Question", "?", 0x7C3AED, "Symbols", &["ask", "faq", "unknown"]),
-                mk("sym-ban", "Prohibited", "⊘", 0xDC2626, "Symbols", &["ban", "stop", "forbidden"]),
-                mk("sym-star", "Gold Star", "★", 0xEAB308, "Badges", &["favorite", "rating", "award"]),
-                mk("sym-heart", "Heart", "♥", 0xE11D48, "Badges", &["love", "like"]),
-                mk("badge-thumbsup", "Approved", "OK", 0x059669, "Badges", &["good", "approve", "yes"]),
-                mk("badge-bolt", "Lightning", "⚡", 0xCA8A04, "Badges", &["fast", "power", "flash"]),
-                mk("sym-bug", "Bug", "BUG", 0xBE123C, "Badges", &["issue", "defect", "fix"]),
-                mk("sym-pin", "Pin", "📍", 0xEF4444, "Markers", &["location", "map", "here"]),
-                mk("sym-flag", "Flag", "⚑", 0xEA580C, "Markers", &["milestone", "report", "mark"]),
-                mk("sym-lock", "Lock", "🔒", 0x0F766E, "Markers", &["security", "private", "auth"]),
-                mk("ui-cursor", "Pointer", "↖", 0x334155, "Cursors", &["mouse", "click", "arrow"]),
-                mk("ui-hand", "Click Hand", "👆", 0x0284C7, "Cursors", &["tap", "press", "touch"]),
+                mk(
+                    "sym-check",
+                    "Checkmark",
+                    "✓",
+                    0x16A34A,
+                    "Symbols",
+                    &["ok", "done", "pass", "tick"],
+                ),
+                mk(
+                    "sym-cross",
+                    "Cross",
+                    "✕",
+                    0xDC2626,
+                    "Symbols",
+                    &["no", "fail", "error", "wrong"],
+                ),
+                mk(
+                    "sym-warn",
+                    "Warning",
+                    "⚠",
+                    0xF59E0B,
+                    "Symbols",
+                    &["alert", "caution", "danger"],
+                ),
+                mk(
+                    "sym-info",
+                    "Info",
+                    "i",
+                    0x2563EB,
+                    "Symbols",
+                    &["help", "note", "information"],
+                ),
+                mk(
+                    "sym-question",
+                    "Question",
+                    "?",
+                    0x7C3AED,
+                    "Symbols",
+                    &["ask", "faq", "unknown"],
+                ),
+                mk(
+                    "sym-ban",
+                    "Prohibited",
+                    "⊘",
+                    0xDC2626,
+                    "Symbols",
+                    &["ban", "stop", "forbidden"],
+                ),
+                mk(
+                    "sym-star",
+                    "Gold Star",
+                    "★",
+                    0xEAB308,
+                    "Badges",
+                    &["favorite", "rating", "award"],
+                ),
+                mk(
+                    "sym-heart",
+                    "Heart",
+                    "♥",
+                    0xE11D48,
+                    "Badges",
+                    &["love", "like"],
+                ),
+                mk(
+                    "badge-thumbsup",
+                    "Approved",
+                    "OK",
+                    0x059669,
+                    "Badges",
+                    &["good", "approve", "yes"],
+                ),
+                mk(
+                    "badge-bolt",
+                    "Lightning",
+                    "⚡",
+                    0xCA8A04,
+                    "Badges",
+                    &["fast", "power", "flash"],
+                ),
+                mk(
+                    "sym-bug",
+                    "Bug",
+                    "BUG",
+                    0xBE123C,
+                    "Badges",
+                    &["issue", "defect", "fix"],
+                ),
+                mk(
+                    "sym-pin",
+                    "Pin",
+                    "📍",
+                    0xEF4444,
+                    "Markers",
+                    &["location", "map", "here"],
+                ),
+                mk(
+                    "sym-flag",
+                    "Flag",
+                    "⚑",
+                    0xEA580C,
+                    "Markers",
+                    &["milestone", "report", "mark"],
+                ),
+                mk(
+                    "sym-lock",
+                    "Lock",
+                    "🔒",
+                    0x0F766E,
+                    "Markers",
+                    &["security", "private", "auth"],
+                ),
+                mk(
+                    "ui-cursor",
+                    "Pointer",
+                    "↖",
+                    0x334155,
+                    "Cursors",
+                    &["mouse", "click", "arrow"],
+                ),
+                mk(
+                    "ui-hand",
+                    "Click Hand",
+                    "👆",
+                    0x0284C7,
+                    "Cursors",
+                    &["tap", "press", "touch"],
+                ),
             ],
         }
     }
 }
 
 impl StampSearcher {
-    pub const CATEGORIES: &'static [&'static str] = &["All", "Symbols", "Badges", "Markers", "Cursors"];
+    pub const CATEGORIES: &'static [&'static str] =
+        &["All", "Symbols", "Badges", "Markers", "Cursors"];
 
     /// Instant case-insensitive search across name, category, and keywords.
     pub fn search(&self, query: &str) -> Vec<&StampEntry> {
@@ -483,7 +599,8 @@ mod tests {
         );
 
         // Add 2nd tail pointing opposite direction
-        let t2 = CalloutTailController::add_tail(&mut session, 0, PointF::new(280.0, 80.0)).unwrap();
+        let t2 =
+            CalloutTailController::add_tail(&mut session, 0, PointF::new(280.0, 80.0)).unwrap();
         assert_eq!(t2, 1);
         assert!(CalloutTailController::drag_tail_tip(
             &mut session,
@@ -492,7 +609,11 @@ mod tests {
             PointF::new(300.0, 20.0)
         ));
         assert_eq!(
-            session.page.capture_objects[0].tail_points.as_ref().unwrap().len(),
+            session.page.capture_objects[0]
+                .tail_points
+                .as_ref()
+                .unwrap()
+                .len(),
             2
         );
     }

@@ -36,7 +36,10 @@ impl fmt::Display for PlatformError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Win32 { api, code } => {
-                write!(f, "Win32 API `{api}` failed with error code {code} (0x{code:08X})")
+                write!(
+                    f,
+                    "Win32 API `{api}` failed with error code {code} (0x{code:08X})"
+                )
             }
             Self::NoMonitorsFound => write!(f, "no display monitors found"),
             Self::HotkeyThreadStopped => write!(f, "background Win32 thread is not running"),

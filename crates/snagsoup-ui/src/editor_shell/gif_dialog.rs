@@ -83,8 +83,7 @@ impl CreateGifDialogState {
 
         let report = AnimatedGifExporter::export(&gif_frames, &self.preset)
             .map_err(|e| format!("AnimatedGifExporter::export failed: {e}"))?;
-        std::fs::write(output_gif, &report.bytes)
-            .map_err(|e| format!("write GIF failed: {e}"))?;
+        std::fs::write(output_gif, &report.bytes).map_err(|e| format!("write GIF failed: {e}"))?;
         Ok(report)
     }
 }

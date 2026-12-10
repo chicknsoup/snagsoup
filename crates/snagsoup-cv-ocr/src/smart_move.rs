@@ -2,7 +2,9 @@ use crate::error::{CvOcrError, Result};
 use crate::inpaint::{inpaint_rect, InpaintTierUsed};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use snagsoup_canvas::{encode_rgba_to_png, DocumentSession, HistoryCommand, PixelRect, TiledBitmap};
+use snagsoup_canvas::{
+    encode_rgba_to_png, DocumentSession, HistoryCommand, PixelRect, TiledBitmap,
+};
 use snagsoup_model::{CaptureObject, PointF, ToolMode};
 use std::collections::VecDeque;
 

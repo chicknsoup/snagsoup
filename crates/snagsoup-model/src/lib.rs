@@ -221,7 +221,10 @@ mod tests {
                 }
             }
         }
-        assert!(rtf_count > 0, "Expected RTFEncodedText in TemplateOnboarding.snagx");
+        assert!(
+            rtf_count > 0,
+            "Expected RTFEncodedText in TemplateOnboarding.snagx"
+        );
 
         let bytes = archive.to_bytes().unwrap();
         let reloaded = SnagxArchive::from_bytes(&bytes).unwrap();

@@ -28,7 +28,12 @@ pub fn eraser_stroke(
         max_y = max_y.max(p.y + radius as f64);
     }
     let Some(rect) = PixelRect::from_rect_f(
-        RectF::new(min_x, min_y, (max_x - min_x).max(1.0), (max_y - min_y).max(1.0)),
+        RectF::new(
+            min_x,
+            min_y,
+            (max_x - min_x).max(1.0),
+            (max_y - min_y).max(1.0),
+        ),
         bmp.width(),
         bmp.height(),
     ) else {
@@ -203,7 +208,9 @@ pub fn flood_fill(
 
 /// 3. Non-destructive Blur (3-pass O(1) separable Box Blur) or Pixelate (`BlurType == 1`) on `Pixmap`.
 pub fn render_blur_or_pixelate(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transform) {
-    let Some(r) = object_bounds_rectf(obj) else { return };
+    let Some(r) = object_bounds_rectf(obj) else {
+        return;
+    };
     let x0 = (r.x as f32 * transform.sx + transform.tx).floor().max(0.0) as u32;
     let y0 = (r.y as f32 * transform.sy + transform.ty).floor().max(0.0) as u32;
     let x1 = ((r.right() as f32) * transform.sx + transform.tx)
@@ -216,7 +223,11 @@ pub fn render_blur_or_pixelate(pixmap: &mut Pixmap, obj: &CaptureObject, transfo
         return;
     }
     let rect = PixelRect::new(x0, y0, x1 - x0, y1 - y0);
-    let blur_type = obj.extra.get("BlurType").and_then(|v| v.as_i64()).unwrap_or(0);
+    let blur_type = obj
+        .extra
+        .get("BlurType")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     let intensity = obj
         .extra
         .get("BlurIntensity")
@@ -360,7 +371,9 @@ pub fn apply_pixelate_region(pixmap: &mut Pixmap, rect: PixelRect, block_size: u
 
 /// 4. Magnify: zoomed loupe sampling underlying `Pixmap` by `MagnifyScale` (default 200%) with circle/rounded-rect mask.
 pub fn render_magnify_object(pixmap: &mut Pixmap, obj: &CaptureObject, transform: Transform) {
-    let Some(r) = object_bounds_rectf(obj) else { return };
+    let Some(r) = object_bounds_rectf(obj) else {
+        return;
+    };
     let scale = (obj
         .extra
         .get("MagnifyScale")
@@ -368,7 +381,12 @@ pub fn render_magnify_object(pixmap: &mut Pixmap, obj: &CaptureObject, transform
         .unwrap_or(200.0) as f32
         / 100.0)
         .clamp(1.1, 8.0);
-    let Some(rect) = Rect::from_xywh(r.x as f32, r.y as f32, (r.width as f32).max(8.0), (r.height as f32).max(8.0)) else {
+    let Some(rect) = Rect::from_xywh(
+        r.x as f32,
+        r.y as f32,
+        (r.width as f32).max(8.0),
+        (r.height as f32).max(8.0),
+    ) else {
         return;
     };
 
@@ -380,7 +398,9 @@ pub fn render_magnify_object(pixmap: &mut Pixmap, obj: &CaptureObject, transform
     let cx = dst_x as f32 + dst_w as f32 * 0.5;
     let cy = dst_y as f32 + dst_h as f32 * 0.5;
 
-    let Some(mut zoomed) = Pixmap::new(dst_w, dst_h) else { return };
+    let Some(mut zoomed) = Pixmap::new(dst_w, dst_h) else {
+        return;
+    };
     let src = pixmap.data();
     let sw = pixmap.width() as i32;
     let sh = pixmap.height() as i32;
@@ -450,7 +470,11 @@ pub fn cut_out_strip(
 ) -> TiledBitmap {
     let w = bmp.width();
     let h = bmp.height();
-    let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
+    let (lo, hi) = if start <= end {
+        (start, end)
+    } else {
+        (end, start)
+    };
     let src = bmp.to_rgba();
 
     let seam_offset = |pos: u32| -> i32 {
@@ -461,7 +485,11 @@ pub fn cut_out_strip(
                 let period = 16;
                 let m = (pos % period) as i32;
                 let half = (period / 2) as i32;
-                if m < half { m - half / 2 } else { (period as i32 - m) - half / 2 }
+                if m < half {
+                    m - half / 2
+                } else {
+                    (period as i32 - m) - half / 2
+                }
             }
             _ => {
                 // Seeded deterministic pseudo-random torn paper edge
@@ -568,7 +596,12 @@ pub fn auto_trim_bounds(bmp: &TiledBitmap, tolerance: u8) -> Option<PixelRect> {
         right -= 1;
     }
 
-    Some(PixelRect::new(left, top, right - left + 1, bottom - top + 1))
+    Some(PixelRect::new(
+        left,
+        top,
+        right - left + 1,
+        bottom - top + 1,
+    ))
 }
 
 fn translate_object(obj: &mut CaptureObject, dx: f64, dy: f64) {

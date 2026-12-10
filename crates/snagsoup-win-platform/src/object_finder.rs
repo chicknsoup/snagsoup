@@ -181,14 +181,13 @@ pub fn find_snagit_target_at<'a>(
         .min_by_key(|e| e.top_window.z_order)?;
 
     let top_rect = entry.top_window.rect;
-    let dpi = if entry.top_window.hwnd != 0
-        && unsafe { IsWindow(entry.top_window.hwnd as HWND) } != 0
-    {
-        let raw_dpi = unsafe { GetDpiForWindow(entry.top_window.hwnd as HWND) };
-        if raw_dpi == 0 { 96 } else { raw_dpi }
-    } else {
-        96
-    };
+    let dpi =
+        if entry.top_window.hwnd != 0 && unsafe { IsWindow(entry.top_window.hwnd as HWND) } != 0 {
+            let raw_dpi = unsafe { GetDpiForWindow(entry.top_window.hwnd as HWND) };
+            if raw_dpi == 0 { 96 } else { raw_dpi }
+        } else {
+            96
+        };
 
     let titlebar_band = ((44 * dpi as i32) + 48) / 96;
     let border_band = ((8 * dpi as i32) + 48) / 96;
@@ -263,20 +262,18 @@ fn intersect_rect(a: PhysicalRect, b: PhysicalRect) -> Option<PhysicalRect> {
     }
 }
 
-fn collect_child_panes(top_hwnd: HWND, top_rect: PhysicalRect, max_depth: usize) -> Vec<ChildPaneInfo> {
+fn collect_child_panes(
+    top_hwnd: HWND,
+    top_rect: PhysicalRect,
+    max_depth: usize,
+) -> Vec<ChildPaneInfo> {
     let top_area = (top_rect.width().max(0) as i64) * (top_rect.height().max(0) as i64);
     if top_area <= 0 || max_depth == 0 {
         return Vec::new();
     }
     let mut out = Vec::new();
     walk_child_panes(
-        top_hwnd,
-        top_rect,
-        top_rect,
-        top_area,
-        1,
-        max_depth,
-        &mut out,
+        top_hwnd, top_rect, top_rect, top_area, 1, max_depth, &mut out,
     );
     out
 }
@@ -319,8 +316,8 @@ fn walk_child_panes(
         }
 
         let raw_rect = PhysicalRect::new(rc.left, rc.top, rc.right, rc.bottom);
-        let Some(clipped) = intersect_rect(raw_rect, parent_clipped_rect)
-            .and_then(|r| intersect_rect(r, top_rect))
+        let Some(clipped) =
+            intersect_rect(raw_rect, parent_clipped_rect).and_then(|r| intersect_rect(r, top_rect))
         else {
             child = next;
             continue;
@@ -405,7 +402,10 @@ unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL 
     if is_ignored_shell_window_class(&class_name) {
         return 1;
     }
-    let is_taskbar = matches!(class_name.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd");
+    let is_taskbar = matches!(
+        class_name.as_str(),
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    );
 
     // Skip floating tool windows (except Windows taskbars) and click-through transparent OSD overlays.
     let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
@@ -471,7 +471,10 @@ unsafe extern "system" fn enum_windows_fast_proc(hwnd: HWND, lparam: LPARAM) -> 
     if is_ignored_shell_window_class(&class_name) {
         return 1;
     }
-    let is_taskbar = matches!(class_name.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd");
+    let is_taskbar = matches!(
+        class_name.as_str(),
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    );
 
     let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     if (ex_style & WS_EX_TRANSPARENT) != 0 || (!is_taskbar && (ex_style & WS_EX_TOOLWINDOW) != 0) {
@@ -691,14 +694,7 @@ fn query_translation(data: &[u8]) -> Option<(u16, u16)> {
     let sub: Vec<u16> = "\\VarFileInfo\\Translation\0".encode_utf16().collect();
     let mut ptr: *mut std::ffi::c_void = null_mut();
     let mut len: u32 = 0;
-    let ok = unsafe {
-        VerQueryValueW(
-            data.as_ptr() as *const _,
-            sub.as_ptr(),
-            &mut ptr,
-            &mut len,
-        )
-    };
+    let ok = unsafe { VerQueryValueW(data.as_ptr() as *const _, sub.as_ptr(), &mut ptr, &mut len) };
     if ok == 0 || ptr.is_null() || len < 4 {
         return None;
     }
@@ -712,20 +708,15 @@ fn query_version_string(data: &[u8], lang: u16, codepage: u16, field: &str) -> O
         .collect();
     let mut ptr: *mut std::ffi::c_void = null_mut();
     let mut len: u32 = 0;
-    let ok = unsafe {
-        VerQueryValueW(
-            data.as_ptr() as *const _,
-            sub.as_ptr(),
-            &mut ptr,
-            &mut len,
-        )
-    };
+    let ok = unsafe { VerQueryValueW(data.as_ptr() as *const _, sub.as_ptr(), &mut ptr, &mut len) };
     if ok == 0 || ptr.is_null() || len == 0 {
         return None;
     }
     let slice = unsafe { std::slice::from_raw_parts(ptr as *const u16, len as usize) };
     let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-    let s = String::from_utf16_lossy(&slice[..nul_pos]).trim().to_string();
+    let s = String::from_utf16_lossy(&slice[..nul_pos])
+        .trim()
+        .to_string();
     if s.is_empty() { None } else { Some(s) }
 }
 
@@ -771,7 +762,10 @@ impl UiElementProber {
     pub fn probe_at_point(&self, pt: PhysicalPoint, timeout: Duration) -> Option<UiElementRect> {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         self.tx
-            .send(ProbeRequest::ElementAtPoint { pt, reply: reply_tx })
+            .send(ProbeRequest::ElementAtPoint {
+                pt,
+                reply: reply_tx,
+            })
             .ok()?;
         reply_rx.recv_timeout(timeout).ok().flatten()
     }
@@ -864,11 +858,7 @@ fn probe_element_at_point(automation: &IUIAutomation, pt: PhysicalPoint) -> Opti
 }
 
 fn probe_browser_url(automation: &IUIAutomation, hwnd: isize) -> Option<String> {
-    let root = unsafe {
-        automation
-            .ElementFromHandle(ComHwnd(hwnd as *mut _))
-            .ok()?
-    };
+    let root = unsafe { automation.ElementFromHandle(ComHwnd(hwnd as *mut _)).ok()? };
     let edit_var = VARIANT::from(UIA_EditControlTypeId.0);
     let cond = unsafe {
         automation
@@ -890,7 +880,9 @@ fn probe_browser_url(automation: &IUIAutomation, hwnd: isize) -> Option<String> 
             || name.contains("search or enter")
             || name.contains("thanh địa chỉ");
 
-        if let Ok(pat) = unsafe { el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) } {
+        if let Ok(pat) =
+            unsafe { el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+        {
             if let Ok(val) = unsafe { pat.CurrentValue() } {
                 let text = val.to_string();
                 let trimmed = text.trim();
@@ -961,11 +953,21 @@ mod tests {
 
     #[test]
     fn browser_url_normalization_and_detection() {
-        assert!(is_known_browser_exe(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"));
-        assert!(is_known_browser_exe(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+        assert!(is_known_browser_exe(
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+        ));
+        assert!(is_known_browser_exe(
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+        ));
         assert!(!is_known_browser_exe(r"C:\Windows\System32\notepad.exe"));
-        assert_eq!(normalize_browser_url("example.com/docs"), "https://example.com/docs");
-        assert_eq!(normalize_browser_url("http://localhost:8080"), "http://localhost:8080");
+        assert_eq!(
+            normalize_browser_url("example.com/docs"),
+            "https://example.com/docs"
+        );
+        assert_eq!(
+            normalize_browser_url("http://localhost:8080"),
+            "http://localhost:8080"
+        );
     }
 
     #[test]
@@ -1095,11 +1097,9 @@ mod tests {
             },
             hierarchy[1].clone(),
         ];
-        let (occluded_rect, occluded_win) = find_snagit_target_at(
-            &front_no_pane_hierarchy,
-            PhysicalPoint { x: 300, y: 350 },
-        )
-        .expect("should hit foreground window");
+        let (occluded_rect, occluded_win) =
+            find_snagit_target_at(&front_no_pane_hierarchy, PhysicalPoint { x: 300, y: 350 })
+                .expect("should hit foreground window");
         assert_eq!(occluded_win.hwnd, 201);
         assert_eq!(occluded_rect, front_rect);
 

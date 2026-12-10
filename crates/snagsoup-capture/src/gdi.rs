@@ -9,8 +9,8 @@ use std::time::Instant;
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
-    CreateCompatibleDC, CreateDCW, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
-    HDC, ReleaseDC, SRCCOPY, SelectObject,
+    CreateCompatibleDC, CreateDCW, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HDC,
+    ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows_sys::w;
 
@@ -33,7 +33,9 @@ pub fn capture_rect_gdi(rect: PhysicalRect) -> Result<CapturedFrame, CaptureErro
         ));
     }
 
-    let result = capture_from_dc(screen_dc, rect.left, rect.top, width, height, rect, started, true);
+    let result = capture_from_dc(
+        screen_dc, rect.left, rect.top, width, height, rect, started, true,
+    );
     unsafe { ReleaseDC(null_mut(), screen_dc) };
     result
 }
@@ -67,7 +69,10 @@ fn capture_monitor_gdi_internal(
     }
     let started = Instant::now();
 
-    let wide_device: Vec<u16> = device_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide_device: Vec<u16> = device_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     let mon_dc = unsafe { CreateDCW(w!("DISPLAY"), wide_device.as_ptr(), null(), null()) };
     if mon_dc.is_null() {
         return Err(CaptureError::Platform(
@@ -78,7 +83,16 @@ fn capture_monitor_gdi_internal(
         ));
     }
 
-    let result = capture_from_dc(mon_dc, 0, 0, width, height, bounds, started, swizzle_to_rgba);
+    let result = capture_from_dc(
+        mon_dc,
+        0,
+        0,
+        width,
+        height,
+        bounds,
+        started,
+        swizzle_to_rgba,
+    );
     unsafe { DeleteDC(mon_dc) };
     result
 }
@@ -132,19 +146,7 @@ fn capture_from_dc(
     };
     if blt_ok == 0 {
         // Retry without CAPTUREBLT (some protected/non-interactive desktops deny CAPTUREBLT).
-        blt_ok = unsafe {
-            BitBlt(
-                mem_dc,
-                0,
-                0,
-                width,
-                height,
-                src_dc,
-                src_x,
-                src_y,
-                SRCCOPY,
-            )
-        };
+        blt_ok = unsafe { BitBlt(mem_dc, 0, 0, width, height, src_dc, src_x, src_y, SRCCOPY) };
     }
 
     let mut rgba = vec![0u8; (width as usize) * (height as usize) * 4];

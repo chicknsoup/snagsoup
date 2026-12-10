@@ -229,7 +229,8 @@ impl Mp4SinkWriter {
         if com_initialized {
             unsafe { CoUninitialize() };
         }
-        Err(last_err.unwrap_or_else(|| MediaError::InvalidConfig("failed to init sink writer".into())))
+        Err(last_err
+            .unwrap_or_else(|| MediaError::InvalidConfig("failed to init sink writer".into())))
     }
 
     fn try_init_writer(
@@ -246,7 +247,10 @@ impl Mp4SinkWriter {
         })?;
         let attrs = attrs.unwrap();
         unsafe {
-            attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, if use_hw { 1 } else { 0 })
+            attrs.SetUINT32(
+                &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+                if use_hw { 1 } else { 0 },
+            )
         }
         .map_err(|e| MediaError::MediaFoundation {
             api: "SetUINT32(HARDWARE_TRANSFORMS)",
@@ -272,7 +276,8 @@ impl Mp4SinkWriter {
                 out_video.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
                 out_video.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
                 out_video.SetUINT32(&MF_MT_AVG_BITRATE, config.video_bitrate)?;
-                out_video.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+                out_video
+                    .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
                 out_video.SetUINT64(&MF_MT_FRAME_SIZE, pack_u64(width, height))?;
                 out_video.SetUINT64(&MF_MT_FRAME_RATE, pack_u64(fps, 1))?;
                 out_video.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack_u64(1, 1))?;
@@ -284,12 +289,11 @@ impl Mp4SinkWriter {
             hresult: e.code().0,
         })?;
 
-        let video_stream_index = unsafe { writer.AddStream(&out_video) }.map_err(|e| {
-            MediaError::MediaFoundation {
+        let video_stream_index =
+            unsafe { writer.AddStream(&out_video) }.map_err(|e| MediaError::MediaFoundation {
                 api: "AddStream(video)",
                 hresult: e.code().0,
-            }
-        })?;
+            })?;
 
         // 2. Configure NV12 input video stream
         let in_video: IMFMediaType =
@@ -333,9 +337,11 @@ impl Mp4SinkWriter {
                     out_audio.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
                     out_audio.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)?;
                     out_audio.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
-                    out_audio.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, config.audio_sample_rate)?;
+                    out_audio
+                        .SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, config.audio_sample_rate)?;
                     out_audio.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, config.audio_channels)?;
-                    out_audio.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, config.audio_bitrate / 8)?;
+                    out_audio
+                        .SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, config.audio_bitrate / 8)?;
                 }
                 Ok(())
             })()
@@ -361,7 +367,8 @@ impl Mp4SinkWriter {
                     in_audio.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
                     in_audio.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
                     in_audio.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
-                    in_audio.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, config.audio_sample_rate)?;
+                    in_audio
+                        .SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, config.audio_sample_rate)?;
                     in_audio.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, config.audio_channels)?;
                 }
                 Ok(())
@@ -421,9 +428,12 @@ impl Mp4SinkWriter {
         duration_hns: i64,
     ) -> Result<(), MediaError> {
         let Some(ref writer) = self.writer else {
-            return Err(MediaError::InvalidConfig("sink writer already finalized".into()));
+            return Err(MediaError::InvalidConfig(
+                "sink writer already finalized".into(),
+            ));
         };
-        let sample = create_nv12_2d_sample(self.width, self.height, nv12, timestamp_hns, duration_hns)?;
+        let sample =
+            create_nv12_2d_sample(self.width, self.height, nv12, timestamp_hns, duration_hns)?;
         unsafe { writer.WriteSample(self.video_stream_index, &sample) }.map_err(|e| {
             MediaError::MediaFoundation {
                 api: "WriteSample(video)",
@@ -443,7 +453,9 @@ impl Mp4SinkWriter {
             return Ok(());
         };
         let Some(ref writer) = self.writer else {
-            return Err(MediaError::InvalidConfig("sink writer already finalized".into()));
+            return Err(MediaError::InvalidConfig(
+                "sink writer already finalized".into(),
+            ));
         };
         let mut pcm_bytes = Vec::with_capacity(samples_f32.len() * 2);
         for &s in samples_f32 {
@@ -531,12 +543,13 @@ fn create_mf_sample(
     timestamp_hns: i64,
     duration_hns: i64,
 ) -> Result<IMFSample, MediaError> {
-    let buffer: IMFMediaBuffer = unsafe { MFCreateMemoryBuffer(data.len() as u32) }.map_err(
-        |e| MediaError::MediaFoundation {
-            api: "MFCreateMemoryBuffer",
-            hresult: e.code().0,
-        },
-    )?;
+    let buffer: IMFMediaBuffer =
+        unsafe { MFCreateMemoryBuffer(data.len() as u32) }.map_err(|e| {
+            MediaError::MediaFoundation {
+                api: "MFCreateMemoryBuffer",
+                hresult: e.code().0,
+            }
+        })?;
 
     let mut dst_ptr: *mut u8 = std::ptr::null_mut();
     unsafe { buffer.Lock(&mut dst_ptr, None, None) }.map_err(|e| MediaError::MediaFoundation {
@@ -553,10 +566,11 @@ fn create_mf_sample(
         hresult: e.code().0,
     })?;
 
-    let sample: IMFSample = unsafe { MFCreateSample() }.map_err(|e| MediaError::MediaFoundation {
-        api: "MFCreateSample",
-        hresult: e.code().0,
-    })?;
+    let sample: IMFSample =
+        unsafe { MFCreateSample() }.map_err(|e| MediaError::MediaFoundation {
+            api: "MFCreateSample",
+            hresult: e.code().0,
+        })?;
     (|| -> windows::core::Result<()> {
         unsafe {
             sample.AddBuffer(&buffer)?;
@@ -578,7 +592,9 @@ pub fn is_valid_mp4_file(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else {
         return false;
     };
-    bytes.len() >= 64 && bytes.windows(4).any(|w| w == b"ftyp") && bytes.windows(4).any(|w| w == b"moov")
+    bytes.len() >= 64
+        && bytes.windows(4).any(|w| w == b"ftyp")
+        && bytes.windows(4).any(|w| w == b"moov")
 }
 
 #[cfg(test)]

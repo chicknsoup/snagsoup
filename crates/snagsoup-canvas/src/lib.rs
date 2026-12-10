@@ -32,7 +32,9 @@ pub use templates::{
     combine_images, CombineLayout, CombineOptions, DropZoneFitMode, TemplateEngine,
 };
 pub use text_render::{render_text_box, HorizontalAlign, TextRenderOptions, VerticalAlign};
-pub use tile_bitmap::{encode_rgba_to_png, PixelRect, TileCoord, TiledBitmap, TILE_BYTES, TILE_SIZE};
+pub use tile_bitmap::{
+    encode_rgba_to_png, PixelRect, TileCoord, TiledBitmap, TILE_BYTES, TILE_SIZE,
+};
 pub use vector_g1::{hit_test_object, render_arrow, render_shape, render_step, render_stroke_tool};
 pub use vector_g2::{
     build_unified_callout_path, draw_svg_stamp, render_callout, render_dual_layer_cursor_svg_rgba,
@@ -311,7 +313,10 @@ mod tests {
         );
 
         // Crop off (100, 50) from top-left
-        assert!(crop_document(&mut session, PixelRect::new(100, 50, 500, 400)));
+        assert!(crop_document(
+            &mut session,
+            PixelRect::new(100, 50, 500, 400)
+        ));
         assert_eq!(session.bitmap.width(), 500);
         assert_eq!(session.bitmap.height(), 400);
         assert_eq!(
@@ -391,7 +396,10 @@ mod tests {
         let (w, _h, rgba) = comp.flatten_to_rgba().unwrap();
         // Boundary pixel (40, 40) was pure white (255) before blur; after blur it should be gray!
         let mid_r = rgba[((40 * w + 40) as usize) * 4];
-        assert!(mid_r > 40 && mid_r < 220, "Expected blurred gray, got {mid_r}");
+        assert!(
+            mid_r > 40 && mid_r < 220,
+            "Expected blurred gray, got {mid_r}"
+        );
     }
 
     #[test]
@@ -516,7 +524,11 @@ mod tests {
                 preserve_luminance: true,
             },
         );
-        assert!(rep[2] > rep[0], "Expected blue-dominant replacement, got {:?}", &rep[0..4]);
+        assert!(
+            rep[2] > rep[0],
+            "Expected blue-dominant replacement, got {:?}",
+            &rep[0..4]
+        );
 
         // 3. Spotlight & Magnify
         let spot_src = vec![200u8, 200, 200, 255].repeat(20 * 20);
@@ -544,7 +556,10 @@ mod tests {
         apply_color_adjustment(&mut buf_4k, 15.0, 20.0, 0.0, 0.0, 1.1);
         let elapsed_ms = t0.elapsed().as_millis();
         // Even in dev mode (opt-level=0 for workspace crate), rayon LUT should be very fast
-        assert!(elapsed_ms < 500, "4K LUT ColorAdjustment unexpectedly slow: {elapsed_ms}ms");
+        assert!(
+            elapsed_ms < 500,
+            "4K LUT ColorAdjustment unexpectedly slow: {elapsed_ms}ms"
+        );
     }
 
     #[test]
@@ -711,7 +726,10 @@ mod tests {
             let before_secs = engine.page.sections.as_ref().map_or(0, |s| s.len());
             if before_secs > 0 {
                 assert!(engine.duplicate_section(0));
-                assert_eq!(engine.page.sections.as_ref().unwrap().len(), before_secs + 1);
+                assert_eq!(
+                    engine.page.sections.as_ref().unwrap().len(),
+                    before_secs + 1
+                );
                 assert!(engine.swap_dropzones(0, 1));
                 assert!(engine.delete_section(1).is_some());
             }

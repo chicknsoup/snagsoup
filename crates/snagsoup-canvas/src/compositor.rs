@@ -24,8 +24,18 @@ impl<'a> SceneCompositor<'a> {
 
     /// Resolves the logical canvas dimensions `(width, height)` in pixels.
     pub fn canvas_size(&self) -> (u32, u32) {
-        let page_w = self.page.capture_canvas_width.unwrap_or(0.0).round().max(0.0) as u32;
-        let page_h = self.page.capture_canvas_height.unwrap_or(0.0).round().max(0.0) as u32;
+        let page_w = self
+            .page
+            .capture_canvas_width
+            .unwrap_or(0.0)
+            .round()
+            .max(0.0) as u32;
+        let page_h = self
+            .page
+            .capture_canvas_height
+            .unwrap_or(0.0)
+            .round()
+            .max(0.0) as u32;
         let bmp_w = self.bitmap.map_or(0, |b| b.width());
         let bmp_h = self.bitmap.map_or(0, |b| b.height());
         let w = if page_w > 0 { page_w } else { bmp_w };
@@ -37,10 +47,15 @@ impl<'a> SceneCompositor<'a> {
     pub fn flatten_to_rgba(&self) -> Result<(u32, u32, Vec<u8>)> {
         let (w, h) = self.canvas_size();
         if w == 0 || h == 0 {
-            return Err(CanvasError::InvalidDimensions { width: w, height: h });
+            return Err(CanvasError::InvalidDimensions {
+                width: w,
+                height: h,
+            });
         }
-        let mut pixmap = Pixmap::new(w, h)
-            .ok_or(CanvasError::InvalidDimensions { width: w, height: h })?;
+        let mut pixmap = Pixmap::new(w, h).ok_or(CanvasError::InvalidDimensions {
+            width: w,
+            height: h,
+        })?;
         self.render_into_pixmap(&mut pixmap, Transform::identity());
         Ok((w, h, pixmap_to_straight_rgba(&pixmap)))
     }
@@ -66,11 +81,9 @@ impl<'a> SceneCompositor<'a> {
             width: out_w,
             height: out_h,
         })?;
-        let transform = Transform::from_translate(
-            -(viewport_rect.x as f32),
-            -(viewport_rect.y as f32),
-        )
-        .post_scale(zoom, zoom);
+        let transform =
+            Transform::from_translate(-(viewport_rect.x as f32), -(viewport_rect.y as f32))
+                .post_scale(zoom, zoom);
         self.render_into_pixmap(&mut pixmap, transform);
         Ok((out_w, out_h, pixmap_to_straight_rgba(&pixmap)))
     }
@@ -111,7 +124,8 @@ impl<'a> SceneCompositor<'a> {
                     .page
                     .capture_background_location
                     .unwrap_or(PointF::new(0.0, 0.0));
-                let t = Transform::from_translate(loc.x as f32, loc.y as f32).post_concat(transform);
+                let t =
+                    Transform::from_translate(loc.x as f32, loc.y as f32).post_concat(transform);
                 draw_tiled_bitmap_crisp(pixmap, bmp, t);
             }
         }
@@ -161,9 +175,13 @@ impl<'a> SceneCompositor<'a> {
                             GradientStop::new(pos, to_skia_color(*c, 1.0))
                         })
                         .collect();
-                    if let Some(shader) =
-                        LinearGradient::new(start, end, stops, SpreadMode::Pad, Transform::identity())
-                    {
+                    if let Some(shader) = LinearGradient::new(
+                        start,
+                        end,
+                        stops,
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    ) {
                         let mut paint = Paint::default();
                         paint.shader = shader;
                         if let Some(path) = PathBuilder::from_rect(rect).into() {
@@ -342,9 +360,13 @@ fn draw_tiled_bitmap_crisp(pixmap: &mut Pixmap, bmp: &TiledBitmap, t: Transform)
     if t.sx < 1.0 && t.sy < 1.0 && t.kx == 0.0 && t.ky == 0.0 {
         let dst = pixmap.data_mut();
         let dy_min = sub_ty.floor().max(0.0) as u32;
-        let dy_max = (sub_ty + (sub_h as f32) * t.sy).ceil().clamp(0.0, dst_h as f32) as u32;
+        let dy_max = (sub_ty + (sub_h as f32) * t.sy)
+            .ceil()
+            .clamp(0.0, dst_h as f32) as u32;
         let dx_min = sub_tx.floor().max(0.0) as u32;
-        let dx_max = (sub_tx + (sub_w as f32) * t.sx).ceil().clamp(0.0, dst_w as f32) as u32;
+        let dx_max = (sub_tx + (sub_w as f32) * t.sx)
+            .ceil()
+            .clamp(0.0, dst_w as f32) as u32;
 
         for dy in dy_min..dy_max {
             let fy0 = ((dy as f32 - sub_ty) / t.sy).clamp(0.0, sub_h as f32);

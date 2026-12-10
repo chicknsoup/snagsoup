@@ -365,12 +365,7 @@ fn render_snagit_pill_toggle(
         .py(px(3.5))
         .cursor_pointer()
         .on_click(on_toggle)
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.text_primary)
-                .child(label),
-        )
+        .child(div().text_sm().text_color(theme.text_primary).child(label))
         .child(
             div()
                 .w(px(44.0))
@@ -562,11 +557,7 @@ impl CaptureWindowState {
 
     /// Cycle the Share destination.
     pub fn cycle_share_destination(&mut self) {
-        let cur = self
-            .active
-            .share_destination
-            .as_deref()
-            .unwrap_or("None");
+        let cur = self.active.share_destination.as_deref().unwrap_or("None");
         let idx = SHARE_DESTINATIONS
             .iter()
             .position(|&s| s == cur)
@@ -667,10 +658,7 @@ impl CapturePreferencesView {
         }
     }
 
-    pub fn refresh_hotkey_statuses(
-        &mut self,
-        statuses: HashMap<HotkeySlot, HotkeyAvailability>,
-    ) {
+    pub fn refresh_hotkey_statuses(&mut self, statuses: HashMap<HotkeySlot, HotkeyAvailability>) {
         self.hotkey_statuses = statuses;
     }
 
@@ -842,25 +830,14 @@ impl CapturePreferencesView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.text_primary)
-                            .child(label),
-                    )
+                    .child(div().text_sm().text_color(theme.text_primary).child(label))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
                             .gap(px(5.0))
-                            .child(
-                                div()
-                                    .w(px(6.0))
-                                    .h(px(6.0))
-                                    .rounded_full()
-                                    .bg(status_color),
-                            )
+                            .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(status_color))
                             .child(
                                 div()
                                     .text_size(px(11.0))
@@ -1032,8 +1009,7 @@ impl Render for CapturePreferencesView {
                             is_dark,
                             theme,
                             cx.listener(|this, _, _, cx| {
-                                this.draft.show_oneclick_widget =
-                                    !this.draft.show_oneclick_widget;
+                                this.draft.show_oneclick_widget = !this.draft.show_oneclick_widget;
                                 cx.notify();
                             }),
                         )),
@@ -1415,7 +1391,9 @@ impl Render for AboutDialogView {
                                     .text_xs()
                                     .text_color(theme.text_muted)
                                     .pt(px(2.0))
-                                    .child("Engine: Native Rust + GPUI DirectX 11 · 100% Local-First"),
+                                    .child(
+                                        "Engine: Native Rust + GPUI DirectX 11 · 100% Local-First",
+                                    ),
                             )
                             .child(
                                 div()
@@ -1742,12 +1720,7 @@ impl Render for CaptureWindowView {
             .share_destination
             .clone()
             .unwrap_or_else(|| "None".to_string());
-        let video_cfg = self
-            .state
-            .active
-            .video_config
-            .clone()
-            .unwrap_or_default();
+        let video_cfg = self.state.active.video_config.clone().unwrap_or_default();
 
         let toggles_stack = match kind {
             CaptureKind::AllInOne => div()
@@ -2006,19 +1979,18 @@ impl Render for CaptureWindowView {
             .pr(px(12.0))
             .gap(px(8.0))
             .child(
-                div()
-                    .absolute()
-                    .top(px(6.0))
-                    .right(px(8.0))
-                    .child(
-                        IconButton::new("cap-reset-tab", SnagIcon::RedoCycle)
-                            .size(px(26.0))
-                            .tooltip("Reset Settings", Some("Restore defaults for current tab".into()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.state.reset_current_tab_defaults();
-                                cx.notify();
-                            })),
-                    ),
+                div().absolute().top(px(6.0)).right(px(8.0)).child(
+                    IconButton::new("cap-reset-tab", SnagIcon::RedoCycle)
+                        .size(px(26.0))
+                        .tooltip(
+                            "Reset Settings",
+                            Some("Restore defaults for current tab".into()),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.reset_current_tab_defaults();
+                            cx.notify();
+                        })),
+                ),
             )
             .child(
                 div()

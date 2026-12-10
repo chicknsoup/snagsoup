@@ -49,7 +49,11 @@ impl PhaseCorrelator {
         let inner_h = (y1 - y0) as usize;
 
         // 2x downsample for fast 2D FFT (< 1.5 ms on 1080p viewports).
-        let ds = if inner_w >= 64 && inner_h >= 64 { 2usize } else { 1usize };
+        let ds = if inner_w >= 64 && inner_h >= 64 {
+            2usize
+        } else {
+            1usize
+        };
         let ds_w = (inner_w / ds).max(8);
         let ds_h = (inner_h / ds).max(8);
 
@@ -66,8 +70,28 @@ impl PhaseCorrelator {
         let sample_w = (inner_w / step_x).min(max_sample_w);
         let sample_h = (inner_h / step_y).min(max_sample_h);
 
-        let mut grid_a = build_windowed_grid(prev, x0 as usize, y0 as usize, sample_w, sample_h, step_x, step_y, fft_w, fft_h);
-        let mut grid_b = build_windowed_grid(next, x0 as usize, y0 as usize, sample_w, sample_h, step_x, step_y, fft_w, fft_h);
+        let mut grid_a = build_windowed_grid(
+            prev,
+            x0 as usize,
+            y0 as usize,
+            sample_w,
+            sample_h,
+            step_x,
+            step_y,
+            fft_w,
+            fft_h,
+        );
+        let mut grid_b = build_windowed_grid(
+            next,
+            x0 as usize,
+            y0 as usize,
+            sample_w,
+            sample_h,
+            step_x,
+            step_y,
+            fft_w,
+            fft_h,
+        );
 
         self.fft_2d(&mut grid_a, fft_w, fft_h, false);
         self.fft_2d(&mut grid_b, fft_w, fft_h, false);
@@ -129,14 +153,7 @@ impl PhaseCorrelator {
                         continue;
                     }
                     if let Some(sad) = compute_overlap_sad(
-                        prev,
-                        next,
-                        x0 as i32,
-                        y0 as i32,
-                        x1 as i32,
-                        y1 as i32,
-                        dx,
-                        dy,
+                        prev, next, x0 as i32, y0 as i32, x1 as i32, y1 as i32, dx, dy,
                     ) {
                         if sad < best.sad {
                             best = ShiftEstimate {
@@ -424,8 +441,7 @@ pub fn stitch_scrolling_sequence(
         for row in 0..(iy1 - iy0) as usize {
             let src_off = ((iy0 as usize + row) * fw as usize + ix0 as usize) * 4;
             let dst_off = ((dst_y0 + row) * out_w + dst_x0) * 4;
-            out[dst_off..dst_off + iw * 4]
-                .copy_from_slice(&frame.rgba[src_off..src_off + iw * 4]);
+            out[dst_off..dst_off + iw * 4].copy_from_slice(&frame.rgba[src_off..src_off + iw * 4]);
         }
     }
 
@@ -437,8 +453,7 @@ pub fn stitch_scrolling_sequence(
         for row in 0..sticky.top as usize {
             let src_off = (row * fw as usize + ix0 as usize) * 4;
             let dst_off = ((dst_y0 + row) * out_w + dst_x0) * 4;
-            out[dst_off..dst_off + iw * 4]
-                .copy_from_slice(&first.rgba[src_off..src_off + iw * 4]);
+            out[dst_off..dst_off + iw * 4].copy_from_slice(&first.rgba[src_off..src_off + iw * 4]);
         }
     }
 
@@ -451,8 +466,7 @@ pub fn stitch_scrolling_sequence(
         for row in 0..sticky.bottom as usize {
             let src_off = ((footer_y + row) * fw as usize + ix0 as usize) * 4;
             let dst_off = ((dst_y0 + row) * out_w + dst_x0) * 4;
-            out[dst_off..dst_off + iw * 4]
-                .copy_from_slice(&last.rgba[src_off..src_off + iw * 4]);
+            out[dst_off..dst_off + iw * 4].copy_from_slice(&last.rgba[src_off..src_off + iw * 4]);
         }
     }
 
@@ -551,12 +565,18 @@ mod tests {
         let (stitched, positions, sticky) =
             stitch_scrolling_sequence(&frames).expect("stitch should succeed");
 
-        assert_eq!(sticky.top, sticky_top, "should detect 64px sticky top header");
+        assert_eq!(
+            sticky.top, sticky_top,
+            "should detect 64px sticky top header"
+        );
         assert_eq!(
             sticky.right, scrollbar_right,
             "should detect 16px right scrollbar"
         );
-        assert_eq!(positions, ground_truth, "alignment error must be 0 px across all 12 frames");
+        assert_eq!(
+            positions, ground_truth,
+            "alignment error must be 0 px across all 12 frames"
+        );
         // Final stitched height = last_y (3464) + view_h (600) = 4064 px (with sticky header once at top)
         assert_eq!(stitched.height, 3464 + view_h);
     }

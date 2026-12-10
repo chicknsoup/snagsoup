@@ -301,9 +301,7 @@ impl LibraryDb {
                     ins.step()?;
                 }
                 let tag_id = {
-                    let mut sel = self
-                        .conn
-                        .prepare("SELECT id FROM tags WHERE name = ?1")?;
+                    let mut sel = self.conn.prepare("SELECT id FROM tags WHERE name = ?1")?;
                     sel.bind_text(1, clean)?;
                     if sel.step()? == SQLITE_ROW {
                         sel.col_i64(0)

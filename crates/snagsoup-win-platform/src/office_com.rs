@@ -191,15 +191,17 @@ pub fn send_image_to_office(target: OfficeTarget, image_path: &Path) -> Result<(
     res
 }
 
-fn format_invoke_error(context: &str, hr: windows::core::Error, excep: &EXCEPINFO) -> PlatformError {
+fn format_invoke_error(
+    context: &str,
+    hr: windows::core::Error,
+    excep: &EXCEPINFO,
+) -> PlatformError {
     let desc = excep.bstrDescription.to_string();
     if !desc.trim().is_empty() {
         PlatformError::ComAutomation(format!("Office {context}: {}", desc.trim()))
     } else {
         let code = hr.code().0 as u32;
-        PlatformError::ComAutomation(format!(
-            "Office {context} failed (0x{code:08X})"
-        ))
+        PlatformError::ComAutomation(format!("Office {context} failed (0x{code:08X})"))
     }
 }
 
@@ -374,10 +376,7 @@ pub fn send_file_via_email_mapi(file_path: &Path, subject: &str) -> Result<(), P
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let subj_w: Vec<u16> = subject
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let subj_w: Vec<u16> = subject.encode_utf16().chain(std::iter::once(0)).collect();
 
     let file_desc = MapiFileDescW {
         ul_reserved: 0,

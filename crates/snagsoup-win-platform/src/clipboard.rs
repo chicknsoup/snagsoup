@@ -168,7 +168,9 @@ pub fn decode_dib(bytes: &[u8]) -> Result<RgbaImage, PlatformError> {
         offset += 12;
     }
     if offset >= bytes.len() {
-        return Err(PlatformError::ImageCodec("DIB pixel offset out of range".into()));
+        return Err(PlatformError::ImageCodec(
+            "DIB pixel offset out of range".into(),
+        ));
     }
     let pixels = &bytes[offset..];
 
@@ -180,7 +182,11 @@ pub fn decode_dib(bytes: &[u8]) -> Result<RgbaImage, PlatformError> {
                 return Err(PlatformError::ImageCodec("truncated 32-bit DIB".into()));
             }
             for y in 0..height as usize {
-                let src_y = if top_down { y } else { (height as usize) - 1 - y };
+                let src_y = if top_down {
+                    y
+                } else {
+                    (height as usize) - 1 - y
+                };
                 let src_row = &pixels[src_y * stride..(src_y + 1) * stride];
                 let dst_row = &mut rgba[y * stride..(y + 1) * stride];
                 for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
@@ -203,10 +209,13 @@ pub fn decode_dib(bytes: &[u8]) -> Result<RgbaImage, PlatformError> {
                 return Err(PlatformError::ImageCodec("truncated 24-bit DIB".into()));
             }
             for y in 0..height as usize {
-                let src_y = if top_down { y } else { (height as usize) - 1 - y };
+                let src_y = if top_down {
+                    y
+                } else {
+                    (height as usize) - 1 - y
+                };
                 let src_row = &pixels[src_y * stride..src_y * stride + (width as usize) * 3];
-                let dst_row =
-                    &mut rgba[y * (width as usize) * 4..(y + 1) * (width as usize) * 4];
+                let dst_row = &mut rgba[y * (width as usize) * 4..(y + 1) * (width as usize) * 4];
                 for (s, d) in src_row.chunks_exact(3).zip(dst_row.chunks_exact_mut(4)) {
                     d[0] = s[2];
                     d[1] = s[1];
@@ -412,12 +421,9 @@ mod tests {
             vec![
                 255, 0, 0, 255, // red opaque
                 0, 255, 0, 128, // green 50% alpha
-                0, 0, 255, 0,   // blue fully transparent
+                0, 0, 255, 0, // blue fully transparent
                 255, 255, 0, 200, // yellow 78% alpha
-                10, 20, 30, 255,
-                40, 50, 60, 64,
-                70, 80, 90, 0,
-                250, 240, 230, 255,
+                10, 20, 30, 255, 40, 50, 60, 64, 70, 80, 90, 0, 250, 240, 230, 255,
             ],
         )
         .unwrap()

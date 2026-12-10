@@ -3,8 +3,8 @@ use crate::inpaint::inpaint_rect;
 use crate::ocr::recognize_bitmap;
 use snagsoup_canvas::{DocumentSession, HistoryCommand, PixelRect};
 use snagsoup_model::{
-    encode_rtf_base64, generate_rtf, CaptureObject, ColorRgba, PointF, RichTextSpan,
-    RichTextStyle, ToolMode,
+    encode_rtf_base64, generate_rtf, CaptureObject, ColorRgba, PointF, RichTextSpan, RichTextStyle,
+    ToolMode,
 };
 
 /// Snagit "Edit Text" implementation:

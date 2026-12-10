@@ -229,7 +229,8 @@ impl Default for PropVariant {
 
 #[repr(C)]
 pub struct IUnknownVtbl {
-    pub QueryInterface: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> HRESULT,
+    pub QueryInterface:
+        unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> HRESULT,
     pub AddRef: unsafe extern "system" fn(*mut c_void) -> u32,
     pub Release: unsafe extern "system" fn(*mut c_void) -> u32,
 }
@@ -237,8 +238,12 @@ pub struct IUnknownVtbl {
 #[repr(C)]
 pub struct IClassFactoryVtbl {
     pub base: IUnknownVtbl,
-    pub CreateInstance:
-        unsafe extern "system" fn(*mut c_void, *mut c_void, *const Guid, *mut *mut c_void) -> HRESULT,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        *const Guid,
+        *mut *mut c_void,
+    ) -> HRESULT,
     pub LockServer: unsafe extern "system" fn(*mut c_void, i32) -> HRESULT,
 }
 
@@ -260,8 +265,10 @@ pub struct IPropertyStoreVtbl {
     pub base: IUnknownVtbl,
     pub GetCount: unsafe extern "system" fn(*mut c_void, *mut u32) -> HRESULT,
     pub GetAt: unsafe extern "system" fn(*mut c_void, u32, *mut PropertyKey) -> HRESULT,
-    pub GetValue: unsafe extern "system" fn(*mut c_void, *const PropertyKey, *mut PropVariant) -> HRESULT,
-    pub SetValue: unsafe extern "system" fn(*mut c_void, *const PropertyKey, *const PropVariant) -> HRESULT,
+    pub GetValue:
+        unsafe extern "system" fn(*mut c_void, *const PropertyKey, *mut PropVariant) -> HRESULT,
+    pub SetValue:
+        unsafe extern "system" fn(*mut c_void, *const PropertyKey, *const PropVariant) -> HRESULT,
     pub Commit: unsafe extern "system" fn(*mut c_void) -> HRESULT,
 }
 
@@ -991,7 +998,11 @@ mod tests {
             // 4. QueryInterface -> IThumbnailProvider & GetThumbnail(256)
             let mut thumb_ptr: *mut c_void = ptr::null_mut();
             assert_eq!(
-                ((*init_vtbl).base.QueryInterface)(init_ptr, &IID_ITHUMBNAILPROVIDER, &mut thumb_ptr),
+                ((*init_vtbl).base.QueryInterface)(
+                    init_ptr,
+                    &IID_ITHUMBNAILPROVIDER,
+                    &mut thumb_ptr
+                ),
                 S_OK
             );
             let thumb_vtbl = *(thumb_ptr as *mut *const IThumbnailProviderVtbl);
@@ -1025,7 +1036,10 @@ mod tests {
             let prop_vtbl = *(prop_ptr as *mut *const IPropertyStoreVtbl);
             let mut count = 0u32;
             assert_eq!(((*prop_vtbl).GetCount)(prop_ptr, &mut count), S_OK);
-            assert!(count >= 1, "Expected at least 1 metadata property in EditorOverview.snagx");
+            assert!(
+                count >= 1,
+                "Expected at least 1 metadata property in EditorOverview.snagx"
+            );
 
             let mut pv = PropVariant::default();
             assert_eq!(

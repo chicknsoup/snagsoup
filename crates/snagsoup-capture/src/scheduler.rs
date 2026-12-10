@@ -62,12 +62,7 @@ impl CaptureScheduler {
 
     /// Run a countdown delay (`1..=60s`), invoking `on_tick(remaining_seconds)` each second.
     /// Returns `true` if the countdown finished, or `false` if cancelled.
-    pub fn run_delay<F>(
-        &self,
-        seconds: u32,
-        cancel: &CancellationToken,
-        mut on_tick: F,
-    ) -> bool
+    pub fn run_delay<F>(&self, seconds: u32, cancel: &CancellationToken, mut on_tick: F) -> bool
     where
         F: FnMut(u32),
     {
@@ -183,13 +178,9 @@ mod tests {
         ];
 
         let kept = scheduler
-            .run_interval(
-                Duration::ZERO,
-                frames.len(),
-                true,
-                &cancel,
-                |idx| Ok::<Vec<u8>, ()>(frames[idx].clone()),
-            )
+            .run_interval(Duration::ZERO, frames.len(), true, &cancel, |idx| {
+                Ok::<Vec<u8>, ()>(frames[idx].clone())
+            })
             .expect("interval should succeed");
 
         assert_eq!(kept.len(), 3);

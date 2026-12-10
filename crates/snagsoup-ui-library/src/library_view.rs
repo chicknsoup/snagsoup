@@ -138,10 +138,12 @@ fn load_item_render_thumb(path: &Path, media_type: &MediaType) -> Option<Arc<Ren
                 .to_ascii_lowercase();
             if ext == "snagx" {
                 let archive = SnagxArchive::from_file(path).ok()?;
-                let png = archive
-                    .thumbnail_png
-                    .as_ref()
-                    .or_else(|| archive.pages.first().and_then(|p| p.background_png.as_ref()))?;
+                let png = archive.thumbnail_png.as_ref().or_else(|| {
+                    archive
+                        .pages
+                        .first()
+                        .and_then(|p| p.background_png.as_ref())
+                })?;
                 let bmp = snagsoup_canvas::TiledBitmap::from_png_bytes(png).ok()?;
                 rgba_to_bgra_thumb_image(bmp.width(), bmp.height(), &bmp.to_rgba())
             } else {
@@ -452,15 +454,18 @@ impl LibraryOrganizerView {
             let Ok(archive) = SnagxArchive::from_file(src) else {
                 continue;
             };
-            let Some(png) = archive
-                .thumbnail_png
-                .as_ref()
-                .or_else(|| archive.pages.first().and_then(|p| p.background_png.as_ref()))
-            else {
+            let Some(png) = archive.thumbnail_png.as_ref().or_else(|| {
+                archive
+                    .pages
+                    .first()
+                    .and_then(|p| p.background_png.as_ref())
+            }) else {
                 continue;
             };
             if let Ok(bmp) = snagsoup_canvas::TiledBitmap::from_png_bytes(png) {
-                if let Ok(bytes) = export_raster_bytes(bmp.width(), bmp.height(), &bmp.to_rgba(), format) {
+                if let Ok(bytes) =
+                    export_raster_bytes(bmp.width(), bmp.height(), &bmp.to_rgba(), format)
+                {
                     let stem = src
                         .file_stem()
                         .and_then(|s| s.to_str())
@@ -607,10 +612,27 @@ impl Render for LibraryOrganizerView {
         }
 
         sidebar = sidebar
-            .child(div().pt(px(6.0)).text_xs().child(format!("Dates ({})", self.facets_dates.len())))
-            .child(div().text_xs().child(format!("Applications ({})", self.facets_apps.len())))
-            .child(div().text_xs().child(format!("Websites ({})", self.facets_domains.len())))
-            .child(div().text_xs().child(format!("Tags ({})", self.facets_tags.len())));
+            .child(
+                div()
+                    .pt(px(6.0))
+                    .text_xs()
+                    .child(format!("Dates ({})", self.facets_dates.len())),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .child(format!("Applications ({})", self.facets_apps.len())),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .child(format!("Websites ({})", self.facets_domains.len())),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .child(format!("Tags ({})", self.facets_tags.len())),
+            );
 
         for (idx, app) in self.facets_apps.iter().take(5).enumerate() {
             let app_name = app.label.clone();
@@ -650,7 +672,11 @@ impl Render for LibraryOrganizerView {
             let on_open_dbl = on_open_cb.clone();
             let thumb_img = self.ensure_render_thumb(&item);
             let selected = self.selected_ids.contains(&item_id);
-            let border_col = if selected { rgb(0x3B82F6) } else { rgb(0x334155) };
+            let border_col = if selected {
+                rgb(0x3B82F6)
+            } else {
+                rgb(0x334155)
+            };
             let badge_txt = match item.media_type {
                 MediaType::Video => "VIDEO",
                 MediaType::Gif => "GIF",
@@ -665,7 +691,11 @@ impl Render for LibraryOrganizerView {
                     .w(px(208.0))
                     .h(px(184.0))
                     .p(px(8.0))
-                    .bg(if selected { rgb(0x1E3A8A) } else { rgb(0x272B36) })
+                    .bg(if selected {
+                        rgb(0x1E3A8A)
+                    } else {
+                        rgb(0x272B36)
+                    })
                     .border_1()
                     .border_color(border_col)
                     .rounded(px(6.0))
@@ -698,10 +728,7 @@ impl Render for LibraryOrganizerView {
                             .justify_center()
                             .when_some(thumb_img, |el, t_img| {
                                 el.child(
-                                    img(t_img)
-                                        .object_fit(ObjectFit::Contain)
-                                        .w_full()
-                                        .h_full(),
+                                    img(t_img).object_fit(ObjectFit::Contain).w_full().h_full(),
                                 )
                             })
                             .child(
@@ -778,7 +805,12 @@ impl Render for LibraryOrganizerView {
             .map(display_item_title)
             .unwrap_or_default();
         let header_summary = if self.status_message.trim().is_empty() {
-            format!("Library ({} items, showing {}..{})", self.items.len(), start, shown_end)
+            format!(
+                "Library ({} items, showing {}..{})",
+                self.items.len(),
+                start,
+                shown_end
+            )
         } else {
             format!(
                 "Library ({} items, showing {}..{}) · {}",

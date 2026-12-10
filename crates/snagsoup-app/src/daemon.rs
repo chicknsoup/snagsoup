@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use snagsoup_ui::theme::ThemeMode;
 use snagsoup_win_platform::dpi;
-use snagsoup_win_platform::hotkey::{HotkeyAvailability, HotkeyManager, HotkeyModifiers, HotkeySpec};
+use snagsoup_win_platform::hotkey::{
+    HotkeyAvailability, HotkeyManager, HotkeyModifiers, HotkeySpec,
+};
 use snagsoup_win_platform::single_instance::{InstanceCommand, SingleInstanceGuard};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -71,12 +73,11 @@ impl AppCoordinator {
             HotkeyManager::new().map_err(|e| format!("failed to start HotkeyManager: {e}"))?;
         let _ = manager.enable_ll_hook_fallback(true);
 
-        let prefs = snagsoup_ui::capture_shell::capture_window::CapturePreferences::load_or_default();
-        let primary_spec = HotkeySpec::from_display_str(
-            HOTKEY_CAPTURE_PRIMARY,
-            &prefs.global_capture_hotkey,
-        )
-        .unwrap_or_else(|| HotkeySpec::print_screen(HOTKEY_CAPTURE_PRIMARY));
+        let prefs =
+            snagsoup_ui::capture_shell::capture_window::CapturePreferences::load_or_default();
+        let primary_spec =
+            HotkeySpec::from_display_str(HOTKEY_CAPTURE_PRIMARY, &prefs.global_capture_hotkey)
+                .unwrap_or_else(|| HotkeySpec::print_screen(HOTKEY_CAPTURE_PRIMARY));
 
         let status = manager
             .register(primary_spec)
@@ -302,8 +303,14 @@ fn run_win32_tray_loop(
         nid.uCallbackMessage = WM_TRAY_ICON;
         let cx_sm = GetSystemMetrics(SM_CXSMICON).max(16);
         let cy_sm = GetSystemMetrics(SM_CYSMICON).max(16);
-        let tray_sm_icon =
-            LoadImageW(hinstance, 1 as *const u16, IMAGE_ICON, cx_sm, cy_sm, LR_SHARED);
+        let tray_sm_icon = LoadImageW(
+            hinstance,
+            1 as *const u16,
+            IMAGE_ICON,
+            cx_sm,
+            cy_sm,
+            LR_SHARED,
+        );
         nid.hIcon = if !tray_sm_icon.is_null() {
             tray_sm_icon
         } else {
@@ -372,8 +379,18 @@ unsafe extern "system" fn tray_wnd_proc(
                         let trim_lbl = to_wide_null("Trim Memory");
                         let exit_lbl = to_wide_null("Exit");
 
-                        AppendMenuW(menu, MF_STRING, CMD_OPEN_CAPTURE_WIN as usize, restore_lbl.as_ptr());
-                        AppendMenuW(menu, MF_STRING, CMD_CAPTURE_NOW as usize, cap_now_lbl.as_ptr());
+                        AppendMenuW(
+                            menu,
+                            MF_STRING,
+                            CMD_OPEN_CAPTURE_WIN as usize,
+                            restore_lbl.as_ptr(),
+                        );
+                        AppendMenuW(
+                            menu,
+                            MF_STRING,
+                            CMD_CAPTURE_NOW as usize,
+                            cap_now_lbl.as_ptr(),
+                        );
                         AppendMenuW(menu, MF_STRING, CMD_OPEN_EDITOR as usize, open_lbl.as_ptr());
                         AppendMenuW(menu, MF_SEPARATOR, 0, null());
                         AppendMenuW(menu, MF_STRING, CMD_TRIM_MEMORY as usize, trim_lbl.as_ptr());

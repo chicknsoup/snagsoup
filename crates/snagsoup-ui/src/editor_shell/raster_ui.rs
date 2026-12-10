@@ -180,11 +180,7 @@ impl RasterToolController {
     }
 
     /// Place a non-destructive `Blur` or `Pixelate` region `CaptureObject`.
-    pub fn place_blur_region(
-        &self,
-        session: &mut DocumentSession,
-        rect: RectF,
-    ) -> usize {
+    pub fn place_blur_region(&self, session: &mut DocumentSession, rect: RectF) -> usize {
         let mut obj = CaptureObject {
             tool_mode: Some(ToolMode::Blur),
             start_point: Some(PointF::new(rect.x, rect.y)),
@@ -264,11 +260,17 @@ mod tests {
         assert_eq!(session.bitmap.get_pixel(10, 10), Some([20, 40, 60, 255]));
 
         let blur_idx = rc.place_blur_region(&mut session, RectF::new(20.0, 20.0, 60.0, 60.0));
-        assert_eq!(session.page.capture_objects[blur_idx].tool_mode, Some(ToolMode::Blur));
+        assert_eq!(
+            session.page.capture_objects[blur_idx].tool_mode,
+            Some(ToolMode::Blur)
+        );
 
         rc.crop.rect = PixelRect::new(10, 10, 100, 100);
         assert!(rc.apply_crop(&mut session));
-        assert_eq!((session.bitmap.width(), session.bitmap.height()), (100, 100));
+        assert_eq!(
+            (session.bitmap.width(), session.bitmap.height()),
+            (100, 100)
+        );
 
         rc.cutout = CutOutPreviewState {
             orientation: CutOutOrientation::Horizontal,

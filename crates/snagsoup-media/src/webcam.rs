@@ -169,12 +169,13 @@ pub fn composite_webcam_pip(
             let pip_h = match shape {
                 PipShape::Circle | PipShape::RoundedSquare { .. } => pip_w.min(base_h),
                 PipShape::Rectangle => {
-                    ((pip_w as f32 * cam_h as f32 / cam_w as f32).round() as u32)
-                        .clamp(16, base_h)
+                    ((pip_w as f32 * cam_h as f32 / cam_w as f32).round() as u32).clamp(16, base_h)
                 }
             };
             let pip_w = pip_w.min(base_w);
-            let m = margin.min(base_w.saturating_sub(pip_w)).min(base_h.saturating_sub(pip_h));
+            let m = margin
+                .min(base_w.saturating_sub(pip_w))
+                .min(base_h.saturating_sub(pip_h));
 
             let dst_x0 = match corner {
                 PipCorner::TopLeft | PipCorner::BottomLeft => m,
@@ -198,7 +199,16 @@ pub fn composite_webcam_pip(
                 let sy = ((ly as usize) * ch) / (pip_h as usize);
                 let dy = (dst_y0 + ly) as usize;
                 for lx in 0..pip_w {
-                    let alpha = pip_mask_alpha(lx as f32 + 0.5, ly as f32 + 0.5, pw, ph, cx, cy, radius, shape);
+                    let alpha = pip_mask_alpha(
+                        lx as f32 + 0.5,
+                        ly as f32 + 0.5,
+                        pw,
+                        ph,
+                        cx,
+                        cy,
+                        radius,
+                        shape,
+                    );
                     if alpha <= 0.0 {
                         continue;
                     }

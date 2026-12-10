@@ -622,7 +622,10 @@ pub fn render_canvas_surface(
     }
 
     // 1. Persistent Selection Marquee (`ToolMode::Selection`)
-    if let Some(sel) = overlays.active_selection_rect.filter(|r| r.width >= 4.0 && r.height >= 4.0) {
+    if let Some(sel) = overlays
+        .active_selection_rect
+        .filter(|r| r.width >= 4.0 && r.height >= 4.0)
+    {
         let rx = sel.x as f32 * eff_zoom;
         let ry = sel.y as f32 * eff_zoom;
         let rw = (sel.width as f32 * eff_zoom).max(2.0);
@@ -669,7 +672,15 @@ pub fn render_canvas_surface(
 
         // 4-band darkened exterior veil outside crop box
         canvas_box = canvas_box
-            .child(div().absolute().left(px(0.0)).top(px(0.0)).w(px(scaled_w)).h(px(cy_px)).bg(veil))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.0))
+                    .top(px(0.0))
+                    .w(px(scaled_w))
+                    .h(px(cy_px))
+                    .bg(veil),
+            )
             .child(
                 div()
                     .absolute()
@@ -679,7 +690,15 @@ pub fn render_canvas_surface(
                     .h(px((scaled_h - (cy_px + ch_px)).max(0.0)))
                     .bg(veil),
             )
-            .child(div().absolute().left(px(0.0)).top(px(cy_px)).w(px(cx_px)).h(px(ch_px)).bg(veil))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.0))
+                    .top(px(cy_px))
+                    .w(px(cx_px))
+                    .h(px(ch_px))
+                    .bg(veil),
+            )
             .child(
                 div()
                     .absolute()
@@ -961,7 +980,11 @@ mod tests {
         // 1920 x 20000 tall scrolling image: culling must return only ~20-32 visible tiles, NOT 600+!
         let tiles = vp.visible_tile_coords(1920, 20000);
         assert!(!tiles.is_empty());
-        assert!(tiles.len() <= 40, "Viewport culling failed: got {} tiles", tiles.len());
+        assert!(
+            tiles.len() <= 40,
+            "Viewport culling failed: got {} tiles",
+            tiles.len()
+        );
 
         // Cursor-anchored zoom at odd 137% keeps canvas point pinned
         let before = vp.screen_to_canvas(400.0, 300.0);

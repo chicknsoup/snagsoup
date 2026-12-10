@@ -257,8 +257,7 @@ fn crop_rgba_region(
         let d_off = ((dst_y_start + y) * dw + dst_x_start) * 4;
         let byte_len = copy_w * 4;
         if s_off + byte_len <= src_rgba.len() && d_off + byte_len <= dst_buf.len() {
-            dst_buf[d_off..d_off + byte_len]
-                .copy_from_slice(&src_rgba[s_off..s_off + byte_len]);
+            dst_buf[d_off..d_off + byte_len].copy_from_slice(&src_rgba[s_off..s_off + byte_len]);
         }
     }
 }
@@ -475,9 +474,8 @@ fn recording_thread(
                     1.0
                 };
 
-                let target_audio_frames =
-                    ((active_hns.max(0) as i128 * TARGET_SAMPLE_RATE as i128)
-                        / HNS_PER_SECOND as i128) as i64;
+                let target_audio_frames = ((active_hns.max(0) as i128 * TARGET_SAMPLE_RATE as i128)
+                    / HNS_PER_SECOND as i128) as i64;
                 let min_chunk = (TARGET_SAMPLE_RATE / fps).max(480) as i64;
                 let needed = (target_audio_frames - audio_frames_written).max(min_chunk);
                 let chunk_frames = needed.min(9600) as usize;
@@ -579,7 +577,9 @@ mod tests {
         assert!(!rec.is_paused());
         thread::sleep(Duration::from_millis(450));
 
-        let saved_path = rec.stop().expect("LiveScreenRecorder::stop should finalize MP4");
+        let saved_path = rec
+            .stop()
+            .expect("LiveScreenRecorder::stop should finalize MP4");
         assert_eq!(saved_path, out_mp4);
 
         let meta = probe_video_metadata(&saved_path).expect("probe_video_metadata should succeed");

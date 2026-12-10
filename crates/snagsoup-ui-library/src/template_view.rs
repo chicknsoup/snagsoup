@@ -128,7 +128,10 @@ impl Render for TemplateBuilderView {
                 div()
                     .flex()
                     .justify_between()
-                    .child(format!("Create Image from Template: {}", self.active_template_name))
+                    .child(format!(
+                        "Create Image from Template: {}",
+                        self.active_template_name
+                    ))
                     .child(format!("Gallery: {} .snagt", self.gallery_paths.len())),
             )
             .child(
@@ -196,6 +199,11 @@ impl Render for TemplateBuilderView {
                             .child("Toggle Fit/Fill"),
                     ),
             )
-            .child(div().text_xs().text_color(rgb(0x94A3B8)).child(self.status.clone()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x94A3B8))
+                    .child(self.status.clone()),
+            )
     }
 }

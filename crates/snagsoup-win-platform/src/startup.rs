@@ -67,7 +67,8 @@ pub fn is_run_value_present(value_name: &str) -> bool {
     let subkey = to_wide_z(RUN_SUBKEY);
     let val = to_wide_z(value_name);
     let mut hkey: isize = 0;
-    let open_rc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
+    let open_rc =
+        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
     if open_rc != ERROR_SUCCESS {
         return false;
     }
@@ -111,14 +112,26 @@ pub fn set_run_value_named(
             )
         }
     } else {
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) }
+        unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                KEY_SET_VALUE,
+                &mut hkey,
+            )
+        }
     };
     if open_rc != ERROR_SUCCESS {
         if !enabled && open_rc == ERROR_FILE_NOT_FOUND {
             return Ok(());
         }
         return Err(PlatformError::Win32 {
-            api: if enabled { "RegCreateKeyExW" } else { "RegOpenKeyExW" },
+            api: if enabled {
+                "RegCreateKeyExW"
+            } else {
+                "RegOpenKeyExW"
+            },
             code: open_rc,
         });
     }

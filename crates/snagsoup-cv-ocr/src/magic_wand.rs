@@ -109,7 +109,9 @@ pub fn magic_wand_select(
                     continue;
                 }
                 let mut lx = x;
-                while lx > 0 && mask[row + (lx - 1) as usize] == 0 && matches(row + (lx - 1) as usize)
+                while lx > 0
+                    && mask[row + (lx - 1) as usize] == 0
+                    && matches(row + (lx - 1) as usize)
                 {
                     lx -= 1;
                 }
@@ -140,7 +142,12 @@ pub fn magic_wand_select(
     }
 
     let bounds = if any {
-        Some(PixelRect::new(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
+        Some(PixelRect::new(
+            min_x,
+            min_y,
+            max_x - min_x + 1,
+            max_y - min_y + 1,
+        ))
     } else {
         None
     };
@@ -191,7 +198,12 @@ pub fn refine_mask(sel: &mut SelectionMask) {
         }
     }
     sel.bounds = if any {
-        Some(PixelRect::new(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
+        Some(PixelRect::new(
+            min_x,
+            min_y,
+            max_x - min_x + 1,
+            max_y - min_y + 1,
+        ))
     } else {
         None
     };

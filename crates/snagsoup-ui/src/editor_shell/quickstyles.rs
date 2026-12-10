@@ -3,9 +3,7 @@
 
 use std::path::Path;
 
-use snagsoup_model::{
-    ColorRgba, FavoritesFile, QuickStyle, SnagTheme as ModelToolTheme, ToolMode,
-};
+use snagsoup_model::{ColorRgba, FavoritesFile, QuickStyle, SnagTheme as ModelToolTheme, ToolMode};
 
 /// Manages tool QuickStyles, Favorites persistence, and `.snagtheme` tool themes.
 #[derive(Debug, Clone)]
@@ -58,7 +56,9 @@ impl Default for QuickStyleManager {
 
 impl QuickStyleManager {
     pub fn active_theme(&self) -> &ModelToolTheme {
-        &self.themes[self.active_theme_idx.min(self.themes.len().saturating_sub(1))]
+        &self.themes[self
+            .active_theme_idx
+            .min(self.themes.len().saturating_sub(1))]
     }
 
     /// Return all QuickStyles in the active theme matching `tool`.
@@ -93,7 +93,9 @@ impl QuickStyleManager {
         stroke_width: f64,
         opacity: f64,
     ) -> usize {
-        let idx = self.active_theme_idx.min(self.themes.len().saturating_sub(1));
+        let idx = self
+            .active_theme_idx
+            .min(self.themes.len().saturating_sub(1));
         let style = QuickStyle {
             tool_mode: Some(tool),
             foreground_color: Some(color),
@@ -107,12 +109,7 @@ impl QuickStyleManager {
 
     /// Star / unstar a QuickStyle in `Favorites`. Returns `true` if now favorited.
     pub fn toggle_favorite(&mut self, style: QuickStyle) -> bool {
-        if let Some(pos) = self
-            .favorites
-            .quick_styles
-            .iter()
-            .position(|f| f == &style)
-        {
+        if let Some(pos) = self.favorites.quick_styles.iter().position(|f| f == &style) {
             self.favorites.quick_styles.remove(pos);
             false
         } else {

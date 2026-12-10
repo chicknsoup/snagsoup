@@ -29,13 +29,7 @@ type FnPrepareV2 = unsafe extern "C" fn(
     *mut *mut c_void,
     *mut *const c_char,
 ) -> c_int;
-type FnBindText = unsafe extern "C" fn(
-    *mut c_void,
-    c_int,
-    *const c_char,
-    c_int,
-    isize,
-) -> c_int;
+type FnBindText = unsafe extern "C" fn(*mut c_void, c_int, *const c_char, c_int, isize) -> c_int;
 type FnBindInt64 = unsafe extern "C" fn(*mut c_void, c_int, i64) -> c_int;
 type FnStep = unsafe extern "C" fn(*mut c_void) -> c_int;
 type FnReset = unsafe extern "C" fn(*mut c_void) -> c_int;
@@ -120,7 +114,11 @@ impl SqliteConn {
         let rc = unsafe { (a.open)(c_path.as_ptr(), &mut db) };
         if rc != SQLITE_OK {
             let msg = if !db.is_null() {
-                let s = unsafe { CStr::from_ptr((a.errmsg)(db)).to_string_lossy().into_owned() };
+                let s = unsafe {
+                    CStr::from_ptr((a.errmsg)(db))
+                        .to_string_lossy()
+                        .into_owned()
+                };
                 unsafe { (a.close)(db) };
                 s
             } else {
@@ -135,7 +133,11 @@ impl SqliteConn {
         let Ok(a) = api() else {
             return "winsqlite3 unavailable".into();
         };
-        unsafe { CStr::from_ptr((a.errmsg)(self.db)).to_string_lossy().into_owned() }
+        unsafe {
+            CStr::from_ptr((a.errmsg)(self.db))
+                .to_string_lossy()
+                .into_owned()
+        }
     }
 
     pub fn execute_batch(&self, sql: &str) -> Result<()> {
@@ -175,7 +177,9 @@ impl SqliteConn {
     }
 
     pub fn changes(&self) -> usize {
-        api().map(|a| unsafe { (a.changes)(self.db) as usize }).unwrap_or(0)
+        api()
+            .map(|a| unsafe { (a.changes)(self.db) as usize })
+            .unwrap_or(0)
     }
 }
 
@@ -241,7 +245,9 @@ impl<'a> SqliteStmt<'a> {
     }
 
     pub fn col_i64(&self, col: i32) -> i64 {
-        api().map(|a| unsafe { (a.column_int64)(self.stmt, col) }).unwrap_or(0)
+        api()
+            .map(|a| unsafe { (a.column_int64)(self.stmt, col) })
+            .unwrap_or(0)
     }
 
     pub fn col_text(&self, col: i32) -> String {

@@ -175,7 +175,10 @@ fn probe_uia_scroll_pattern(hwnd: isize) -> Option<(bool, bool)> {
 
 /// Send synthetic mouse wheel scroll notches (`vertical_notches < 0` scrolls down;
 /// `horizontal_notches > 0` scrolls right).
-pub fn send_scroll_wheel(vertical_notches: i32, horizontal_notches: i32) -> Result<(), PlatformError> {
+pub fn send_scroll_wheel(
+    vertical_notches: i32,
+    horizontal_notches: i32,
+) -> Result<(), PlatformError> {
     let mut inputs: Vec<INPUT> = Vec::new();
     if vertical_notches != 0 {
         inputs.push(INPUT {

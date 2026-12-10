@@ -163,8 +163,16 @@ fn tray_thread_main(
     nid.uCallbackMessage = WM_TRAY_CALLBACK;
     let cx_sm = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
     let cy_sm = unsafe { GetSystemMetrics(SM_CYSMICON) }.max(16);
-    let custom_icon =
-        unsafe { LoadImageW(hinstance, 1 as *const u16, IMAGE_ICON, cx_sm, cy_sm, LR_SHARED) };
+    let custom_icon = unsafe {
+        LoadImageW(
+            hinstance,
+            1 as *const u16,
+            IMAGE_ICON,
+            cx_sm,
+            cy_sm,
+            LR_SHARED,
+        )
+    };
     nid.hIcon = if !custom_icon.is_null() {
         custom_icon
     } else {

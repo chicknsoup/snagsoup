@@ -14,8 +14,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT,
-    DXGI_FORMAT_R8G8B8A8_UNORM,
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+    DXGI_FORMAT_R16G16B16A16_FLOAT,
 };
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_WAIT_TIMEOUT,
@@ -219,7 +219,10 @@ impl DxgiCapturer {
     }
 
     /// Capture and composite all duplicated outputs into a single virtual-desktop `CapturedFrame`.
-    pub fn capture_virtual_desktop(&mut self, timeout_ms: u32) -> Result<CapturedFrame, CaptureError> {
+    pub fn capture_virtual_desktop(
+        &mut self,
+        timeout_ms: u32,
+    ) -> Result<CapturedFrame, CaptureError> {
         let started = Instant::now();
         if self.outputs.len() == 1 {
             return self.capture_output(0, timeout_ms);
@@ -273,8 +276,11 @@ impl DxgiCapturer {
         };
 
         match unsafe {
-            out.duplication
-                .AcquireNextFrame(effective_timeout, &mut frame_info, &mut desktop_resource)
+            out.duplication.AcquireNextFrame(
+                effective_timeout,
+                &mut frame_info,
+                &mut desktop_resource,
+            )
         } {
             Ok(()) => {}
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {

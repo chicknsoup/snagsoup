@@ -17,7 +17,11 @@ pub struct XliffTranslationView {
 }
 
 impl XliffTranslationView {
-    pub fn new(archive: SnagxArchive, source_lang: impl Into<String>, target_lang: impl Into<String>) -> Self {
+    pub fn new(
+        archive: SnagxArchive,
+        source_lang: impl Into<String>,
+        target_lang: impl Into<String>,
+    ) -> Self {
         Self {
             source_lang: source_lang.into(),
             target_lang: target_lang.into(),
@@ -104,45 +108,46 @@ impl Render for XliffTranslationView {
                 self.issues.len()
             ))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .id("xliff-export-btn")
-                            .px(px(12.0))
-                            .py(px(6.0))
-                            .rounded(px(4.0))
-                            .bg(rgb(0x2563EB))
-                            .cursor_pointer()
-                            .text_xs()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                match this.export_xliff() {
-                                    Ok(xml) => {
-                                        let out_dir = std::env::var("LOCALAPPDATA")
-                                            .map(std::path::PathBuf::from)
-                                            .unwrap_or_else(|_| std::env::temp_dir())
-                                            .join("SnagSoup")
-                                            .join("Exports");
-                                        let _ = std::fs::create_dir_all(&out_dir);
-                                        let out = out_dir.join(format!(
-                                            "translation_{}_{}.xliff",
-                                            this.source_lang, this.target_lang
-                                        ));
-                                        let _ = std::fs::write(&out, &xml);
-                                        this.status = format!("Exported XLIFF to {}", out.display());
-                                    }
-                                    Err(e) => {
-                                        this.status = format!("XLIFF export error: {e}");
-                                    }
+                div().flex().flex_row().gap(px(8.0)).child(
+                    div()
+                        .id("xliff-export-btn")
+                        .px(px(12.0))
+                        .py(px(6.0))
+                        .rounded(px(4.0))
+                        .bg(rgb(0x2563EB))
+                        .cursor_pointer()
+                        .text_xs()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            match this.export_xliff() {
+                                Ok(xml) => {
+                                    let out_dir = std::env::var("LOCALAPPDATA")
+                                        .map(std::path::PathBuf::from)
+                                        .unwrap_or_else(|_| std::env::temp_dir())
+                                        .join("SnagSoup")
+                                        .join("Exports");
+                                    let _ = std::fs::create_dir_all(&out_dir);
+                                    let out = out_dir.join(format!(
+                                        "translation_{}_{}.xliff",
+                                        this.source_lang, this.target_lang
+                                    ));
+                                    let _ = std::fs::write(&out, &xml);
+                                    this.status = format!("Exported XLIFF to {}", out.display());
                                 }
-                                cx.notify();
-                            }))
-                            .child("⬇ Export .xliff"),
-                    ),
+                                Err(e) => {
+                                    this.status = format!("XLIFF export error: {e}");
+                                }
+                            }
+                            cx.notify();
+                        }))
+                        .child("⬇ Export .xliff"),
+                ),
             )
             .child(issue_list)
-            .child(div().text_xs().text_color(rgb(0x94A3B8)).child(self.status.clone()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x94A3B8))
+                    .child(self.status.clone()),
+            )
     }
 }

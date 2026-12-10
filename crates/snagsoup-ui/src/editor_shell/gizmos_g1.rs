@@ -6,7 +6,9 @@
 //! - Direct creation & editing for Arrow, Line, Shape, Step (auto-incrementing `1,2,3`/`A,B,C`),
 //!   Pen, and Highlighter
 
-use snagsoup_canvas::{DocumentSession, HistoryCommand, SceneCompositor, TiledBitmap, hit_test_object};
+use snagsoup_canvas::{
+    DocumentSession, HistoryCommand, SceneCompositor, TiledBitmap, hit_test_object,
+};
 use snagsoup_model::{CaptureObject, ColorRgba, PointF, RectF, ToolMode};
 
 /// Step badge numbering sequence style.
@@ -220,7 +222,15 @@ impl GizmoControllerG1 {
         stroke_width: f64,
         opacity: f64,
     ) -> usize {
-        let obj = self.build_new_object(tool, start, end, stroke_color, fill_color, stroke_width, opacity);
+        let obj = self.build_new_object(
+            tool,
+            start,
+            end,
+            stroke_color,
+            fill_color,
+            stroke_width,
+            opacity,
+        );
         let idx = session.add_object_unrecorded(obj);
         self.selected_indices = vec![idx];
         idx
@@ -238,14 +248,27 @@ impl GizmoControllerG1 {
         stroke_width: f64,
         opacity: f64,
     ) -> usize {
-        let obj = self.build_new_object(tool, start, end, stroke_color, fill_color, stroke_width, opacity);
+        let obj = self.build_new_object(
+            tool,
+            start,
+            end,
+            stroke_color,
+            fill_color,
+            stroke_width,
+            opacity,
+        );
         let idx = session.add_object(obj);
         self.selected_indices = vec![idx];
         idx
     }
 
     /// Append a freehand stroke point during an active mouse drag **without** pushing intermediate history.
-    pub fn append_stroke_point_unrecorded(&self, session: &mut DocumentSession, idx: usize, pt: PointF) {
+    pub fn append_stroke_point_unrecorded(
+        &self,
+        session: &mut DocumentSession,
+        idx: usize,
+        pt: PointF,
+    ) {
         if let Some(mut obj) = session.page.capture_objects.get(idx).cloned() {
             let pts = obj.points_array.get_or_insert_with(Vec::new);
             let moved_enough = pts
@@ -297,7 +320,9 @@ impl GizmoControllerG1 {
             return false;
         };
         match handle {
-            VectorHandle::ArrowBezierMidpoint => return self.bend_arrow_midpoint(session, idx, canvas_pt),
+            VectorHandle::ArrowBezierMidpoint => {
+                return self.bend_arrow_midpoint(session, idx, canvas_pt);
+            }
             VectorHandle::Rotate => {
                 if let Some(b) = object_bounds(&obj) {
                     let cx = b.x + b.width * 0.5;
@@ -373,7 +398,8 @@ impl GizmoControllerG1 {
             }
         });
         self.selected_indices.clear();
-        self.step_counter.sync_with_objects(&session.page.capture_objects);
+        self.step_counter
+            .sync_with_objects(&session.page.capture_objects);
     }
 
     /// Copy selected objects (`Ctrl+C`).
@@ -459,7 +485,8 @@ impl GizmoControllerG1 {
         });
         session.dirty.mark_all(w, h);
         self.selected_indices.clear();
-        self.step_counter.sync_with_objects(&session.page.capture_objects);
+        self.step_counter
+            .sync_with_objects(&session.page.capture_objects);
         true
     }
 }
@@ -544,7 +571,10 @@ mod tests {
         );
         assert!(gizmos.bend_arrow_midpoint(&mut session, idx, PointF::new(100.0, 20.0)));
         assert_eq!(
-            session.page.capture_objects[idx].points_array.as_ref().unwrap()[1],
+            session.page.capture_objects[idx]
+                .points_array
+                .as_ref()
+                .unwrap()[1],
             PointF::new(100.0, 20.0)
         );
 
@@ -569,8 +599,14 @@ mod tests {
             2.0,
             100.0,
         );
-        assert_eq!(session.page.capture_objects[s1].step_value.as_deref(), Some("1"));
-        assert_eq!(session.page.capture_objects[s2].step_value.as_deref(), Some("2"));
+        assert_eq!(
+            session.page.capture_objects[s1].step_value.as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            session.page.capture_objects[s2].step_value.as_deref(),
+            Some("2")
+        );
 
         // Duplicate + Nudge + Undo
         gizmos.duplicate_selected(&mut session);

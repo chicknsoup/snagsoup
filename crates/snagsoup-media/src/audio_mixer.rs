@@ -9,17 +9,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, IAudioCaptureClient,
-    IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
-    eCapture, eConsole, eRender,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE,
+    IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
+    WAVEFORMATEXTENSIBLE, eCapture, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize, STGM_READ,
 };
-use windows::Win32::Foundation::PROPERTYKEY;
 use windows::core::GUID;
 
 /// Target mixer output sample rate (48 kHz Stereo for AAC Media Foundation).
@@ -44,13 +44,13 @@ pub struct AudioDeviceInfo {
 pub fn enumerate_audio_devices() -> Result<Vec<AudioDeviceInfo>, MediaError> {
     let co_init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let result = (|| -> Result<Vec<AudioDeviceInfo>, MediaError> {
-        let enumerator: IMMDeviceEnumerator =
-            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(|e| {
-                MediaError::Wasapi {
-                    api: "CoCreateInstance(MMDeviceEnumerator)",
-                    hresult: e.code().0,
-                }
-            })?;
+        let enumerator: IMMDeviceEnumerator = unsafe {
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        }
+        .map_err(|e| MediaError::Wasapi {
+            api: "CoCreateInstance(MMDeviceEnumerator)",
+            hresult: e.code().0,
+        })?;
 
         let mut devices = Vec::new();
         for (flow, is_capture) in [(eCapture, true), (eRender, false)] {
@@ -429,9 +429,8 @@ impl WasapiSampleFormat {
                 (v as f32) / 32768.0
             }
             Self::Pcm24 => {
-                let raw = ((bytes[2] as i8 as i32) << 16)
-                    | ((bytes[1] as i32) << 8)
-                    | (bytes[0] as i32);
+                let raw =
+                    ((bytes[2] as i8 as i32) << 16) | ((bytes[1] as i32) << 8) | (bytes[0] as i32);
                 (raw as f32) / 8_388_608.0
             }
             Self::Pcm32 => {
@@ -442,7 +441,9 @@ impl WasapiSampleFormat {
     }
 }
 
-unsafe fn parse_wasapi_sample_format(fmt_ptr: *const WAVEFORMATEX) -> Result<WasapiSampleFormat, MediaError> {
+unsafe fn parse_wasapi_sample_format(
+    fmt_ptr: *const WAVEFORMATEX,
+) -> Result<WasapiSampleFormat, MediaError> {
     let fmt = unsafe { std::ptr::read_unaligned(fmt_ptr) };
     let tag = fmt.wFormatTag;
     let bits = fmt.wBitsPerSample;
@@ -663,11 +664,15 @@ mod tests {
             let _ = sys_tx.push(v);
         }
 
-        let mut mixer = LockFreeAudioMixer::new(Some((mic_rx, 44_100, 1)), Some((sys_rx, 48_000, 2)));
+        let mut mixer =
+            LockFreeAudioMixer::new(Some((mic_rx, 44_100, 1)), Some((sys_rx, 48_000, 2)));
         let mut out = vec![0.0f32; 480 * 2];
         mixer.mix_block(&mut out);
 
-        assert!(out.iter().all(|&s| s.abs() < 1.0), "soft limiter must prevent hard clipping");
+        assert!(
+            out.iter().all(|&s| s.abs() < 1.0),
+            "soft limiter must prevent hard clipping"
+        );
         assert!(mixer.master_meter.peak() > 0.5);
         assert!(mixer.mic_meter.rms() > 0.1);
         assert!(mixer.sys_meter.rms() > 0.1);

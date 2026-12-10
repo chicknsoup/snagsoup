@@ -52,12 +52,10 @@ pub fn combine_images(images: &[&TiledBitmap], opts: &CombineOptions) -> TiledBi
         row_heights[r] = row_heights[r].max(img.height());
     }
 
-    let total_w = opts.padding * 2
-        + col_widths.iter().sum::<u32>()
-        + opts.spacing * cols.saturating_sub(1);
-    let total_h = opts.padding * 2
-        + row_heights.iter().sum::<u32>()
-        + opts.spacing * rows.saturating_sub(1);
+    let total_w =
+        opts.padding * 2 + col_widths.iter().sum::<u32>() + opts.spacing * cols.saturating_sub(1);
+    let total_h =
+        opts.padding * 2 + row_heights.iter().sum::<u32>() + opts.spacing * rows.saturating_sub(1);
 
     let mut out = TiledBitmap::new_filled(total_w, total_h, opts.background);
 
@@ -122,8 +120,7 @@ impl TemplateEngine {
             }
         }
         for obj in &mut self.page.capture_objects {
-            if obj.tool_mode == Some(ToolMode::DropZone)
-                || obj.drop_zone_group_id.unwrap_or(0) > 0
+            if obj.tool_mode == Some(ToolMode::DropZone) || obj.drop_zone_group_id.unwrap_or(0) > 0
             {
                 list.push(obj);
             }

@@ -40,7 +40,12 @@ impl PresetStore {
         panoramic.hotkey = None;
 
         Self {
-            presets: vec![CapturePreset::default(), image_region, fullscreen, panoramic],
+            presets: vec![
+                CapturePreset::default(),
+                image_region,
+                fullscreen,
+                panoramic,
+            ],
         }
     }
 

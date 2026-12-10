@@ -169,7 +169,9 @@ impl ShareDestination for ExternalProgramShare {
 
     fn share(&mut self, payload: &SharePayload<'_>) -> Result<ShareReceipt> {
         fs::create_dir_all(&self.staging_dir)?;
-        let file_path = self.staging_dir.join(format!("{}.png", payload.suggested_name));
+        let file_path = self
+            .staging_dir
+            .join(format!("{}.png", payload.suggested_name));
         let bytes = export_raster_bytes(
             payload.width,
             payload.height,
@@ -214,9 +216,7 @@ impl ShareDestination for SystemPrinterShare {
             CreateDCW, DeleteDC, GetDeviceCaps, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER,
             BI_RGB, DIB_RGB_COLORS, HORZRES, SRCCOPY, VERTRES,
         };
-        use windows_sys::Win32::Storage::Xps::{
-            EndDoc, EndPage, StartDocW, StartPage, DOCINFOW,
-        };
+        use windows_sys::Win32::Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
 
         let mut driver: Vec<u16> = "WINSPOOL\0".encode_utf16().collect();
         let mut device: Vec<u16> = format!("{}\0", self.printer_name).encode_utf16().collect();
@@ -314,7 +314,10 @@ impl ShareDestination for SystemPrinterShare {
             destination: format!("Printer: {}", self.printer_name),
             target_path: None,
             timestamp: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-            summary: format!("Printed {} to {}", payload.suggested_name, self.printer_name),
+            summary: format!(
+                "Printed {} to {}",
+                payload.suggested_name, self.printer_name
+            ),
         })
     }
 }

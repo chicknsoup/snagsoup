@@ -20,11 +20,11 @@ pub use scheduler::{CancellationToken, CaptureScheduler, ScheduleMode, hash_fram
 pub use selection_modes::{
     GuidelineResolution, SelectionResult, SelectionSession, SelectionTarget,
 };
+use std::fmt;
 pub use wgc::{
     mark_wgc_sessions_dirty_for_window_hide, prewarm_wgc_device_pool, prewarm_wgc_monitor_sessions,
     release_wgc_pools,
 };
-use std::fmt;
 
 /// Returns `true` if every pixel in an RGBA8/BGRA8 buffer has `R == 0 && G == 0 && B == 0`.
 /// Fast-paths non-black screens in `< 0.002ms` by checking 512 evenly spaced probe pixels first!
@@ -42,9 +42,7 @@ pub fn is_frame_all_black(rgba: &[u8]) -> bool {
         }
         idx += step;
     }
-    !rgba
-        .chunks_exact(4)
-        .any(|px| (px[0] | px[1] | px[2]) != 0)
+    !rgba.chunks_exact(4).any(|px| (px[0] | px[1] | px[2]) != 0)
 }
 
 /// Fraction (`0.0..=1.0`) of pixels in an RGBA8 buffer that are non-black (`R|G|B != 0`).
@@ -64,7 +62,10 @@ pub fn non_black_pixel_ratio(rgba: &[u8]) -> f64 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureError {
     Platform(snagsoup_win_platform::PlatformError),
-    Dxgi { api: &'static str, hresult: i32 },
+    Dxgi {
+        api: &'static str,
+        hresult: i32,
+    },
     AccessLost,
     /// Desktop capture denied by OS (e.g., locked screen, UAC secure desktop, or non-interactive session).
     AccessDenied,
@@ -94,7 +95,10 @@ impl fmt::Display for CaptureError {
             }
             Self::AccessLost => write!(f, "DXGI desktop duplication access lost"),
             Self::AccessDenied => {
-                write!(f, "screen capture denied (locked or non-interactive desktop)")
+                write!(
+                    f,
+                    "screen capture denied (locked or non-interactive desktop)"
+                )
             }
             Self::WaitTimeout => write!(f, "DXGI AcquireNextFrame timed out"),
             Self::UnsupportedFormat(fmt_id) => write!(f, "unsupported DXGI_FORMAT ({fmt_id})"),

@@ -589,7 +589,9 @@ fn hotkey_thread_main(
                             let mut removed_ll = false;
                             if let Ok(mut list) = LL_HOOK_SPECS.lock() {
                                 let before = list.len();
-                                list.retain(|(owner, s, _, _)| !(owner == &owner_key && s.id == id));
+                                list.retain(|(owner, s, _, _)| {
+                                    !(owner == &owner_key && s.id == id)
+                                });
                                 removed_ll = list.len() < before;
                             }
                             let ok = unsafe { UnregisterHotKey(hwnd, id) } != 0;
@@ -664,11 +666,7 @@ static SNAPSHOT_DOWN_SEEN: AtomicBool = AtomicBool::new(false);
 static SNAPSHOT_SWALLOWED: AtomicBool = AtomicBool::new(false);
 static LAST_HELD_LL_VK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-unsafe extern "system" fn ll_keyboard_proc(
-    code: i32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
+unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && !RECORDING_PAUSED.load(Ordering::Relaxed) && lparam != 0 {
         let kb = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let vk = kb.vkCode;
