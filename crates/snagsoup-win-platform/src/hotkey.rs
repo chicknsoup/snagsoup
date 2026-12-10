@@ -1,5 +1,6 @@
 //! Thread-safe global hotkey manager backed by a dedicated lightweight
-//! `HWND_MESSAGE` Win32 message loop thread.
+//! hidden Win32 message loop thread (receiving `WM_HOTKEY`, `WM_POWERBROADCAST`,
+//! and `WM_WTSSESSION_CHANGE`).
 
 use crate::PlatformError;
 use std::collections::{HashSet, VecDeque};
@@ -11,15 +12,20 @@ use windows_sys::Win32::Foundation::{
     ERROR_HOTKEY_ALREADY_REGISTERED, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
     UnregisterHotKey, VK_SNAPSHOT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    HHOOK, HWND_MESSAGE, KBDLLHOOKSTRUCT, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY,
-    WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
+    HHOOK, KBDLLHOOKSTRUCT, KillTimer, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
+    PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP,
+    WM_POWERBROADCAST, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW,
+    WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, WTS_SESSION_UNLOCK,
 };
 
 type NotifyHook = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
@@ -150,6 +156,9 @@ pub fn poll_hotkey_recording_input() -> Option<RecordedKeyAction> {
 
 const WM_APP_COMMAND: u32 = WM_APP + 1;
 const WM_APP_SHUTDOWN: u32 = WM_APP + 2;
+const WM_APP_REHOOK: u32 = WM_APP + 3;
+const TIMER_ID_REHOOK_FOLLOWUP: usize = 1;
+const REHOOK_FOLLOWUP_DELAY_MS: u32 = 2000;
 
 /// Modifier flags for a global Win32 hotkey.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -437,6 +446,8 @@ fn hotkey_thread_main(
     // Ignore ERROR_CLASS_ALREADY_EXISTS if another HotkeyManager was created in the same process.
     unsafe { RegisterClassW(&wc) };
 
+    // Create a hidden top-level window (NOT HWND_MESSAGE) so Windows delivers broadcast
+    // messages such as WM_POWERBROADCAST (Sleep/Hibernate resume) and WM_WTSSESSION_CHANGE.
     let hwnd = unsafe {
         CreateWindowExW(
             0,
@@ -447,7 +458,7 @@ fn hotkey_thread_main(
             0,
             0,
             0,
-            HWND_MESSAGE,
+            null_mut(),
             null_mut(),
             hinstance,
             null(),
@@ -462,6 +473,9 @@ fn hotkey_thread_main(
         }));
         return;
     }
+
+    let wts_registered =
+        unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } != 0;
 
     let _ = ready_tx.send(Ok(hwnd as isize));
 
@@ -587,7 +601,40 @@ fn hotkey_thread_main(
                     }
                 }
             }
+            WM_APP_REHOOK => {
+                if ll_enabled {
+                    reinstall_ll_hook(&mut ll_hook);
+                    if msg.wParam != 0 {
+                        unsafe {
+                            SetTimer(
+                                hwnd,
+                                TIMER_ID_REHOOK_FOLLOWUP,
+                                REHOOK_FOLLOWUP_DELAY_MS,
+                                None,
+                            );
+                        }
+                    }
+                }
+            }
+            WM_TIMER => {
+                if msg.wParam == TIMER_ID_REHOOK_FOLLOWUP {
+                    unsafe {
+                        KillTimer(hwnd, TIMER_ID_REHOOK_FOLLOWUP);
+                    }
+                    if ll_enabled {
+                        reinstall_ll_hook(&mut ll_hook);
+                    }
+                }
+            }
             WM_APP_SHUTDOWN => {
+                unsafe {
+                    KillTimer(hwnd, TIMER_ID_REHOOK_FOLLOWUP);
+                }
+                if wts_registered {
+                    unsafe {
+                        WTSUnRegisterSessionNotification(hwnd);
+                    }
+                }
                 if !ll_hook.is_null() {
                     unsafe { UnhookWindowsHookEx(ll_hook) };
                     ll_hook = null_mut();
@@ -703,13 +750,47 @@ unsafe extern "system" fn ll_keyboard_proc(
     unsafe { CallNextHookEx(null_mut(), code, wparam, lparam) }
 }
 
+fn reinstall_ll_hook(ll_hook: &mut HHOOK) {
+    if !ll_hook.is_null() {
+        unsafe { UnhookWindowsHookEx(*ll_hook) };
+        *ll_hook = null_mut();
+    }
+    SNAPSHOT_DOWN_SEEN.store(false, Ordering::SeqCst);
+    SNAPSHOT_SWALLOWED.store(false, Ordering::SeqCst);
+    LAST_HELD_LL_VK.store(0, Ordering::SeqCst);
+    *ll_hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), null_mut(), 0) };
+}
+
 unsafe extern "system" fn hotkey_wnd_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    match msg {
+        WM_POWERBROADCAST => {
+            let event = wparam as u32;
+            if event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND {
+                unsafe {
+                    PostMessageW(hwnd, WM_APP_REHOOK, 1, 0);
+                }
+            }
+            1
+        }
+        WM_WTSSESSION_CHANGE => {
+            let event = wparam as u32;
+            if event == WTS_SESSION_UNLOCK
+                || event == WTS_CONSOLE_CONNECT
+                || event == WTS_REMOTE_CONNECT
+            {
+                unsafe {
+                    PostMessageW(hwnd, WM_APP_REHOOK, 1, 0);
+                }
+            }
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
 }
 
 #[cfg(test)]
@@ -775,5 +856,62 @@ mod tests {
             assert_eq!(status, HotkeyAvailability::Registered);
             assert!(mgr.unregister(2002).expect("unregister should succeed"));
         }
+    }
+
+    #[test]
+    fn power_resume_and_session_unlock_reinstall_ll_hook_without_losing_specs() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+        let mgr = HotkeyManager::new().expect("HotkeyManager should start");
+        let ll_ok = mgr
+            .enable_ll_hook_fallback(true)
+            .expect("enable_ll_hook_fallback IPC should succeed");
+        if !ll_ok {
+            return;
+        }
+        let status = mgr
+            .register(HotkeySpec::print_screen(2003))
+            .expect("PrintScreen register IPC should succeed");
+        assert_eq!(status, HotkeyAvailability::Registered);
+
+        // Simulate dirty snapshot flags left across suspend
+        SNAPSHOT_DOWN_SEEN.store(true, Ordering::SeqCst);
+        SNAPSHOT_SWALLOWED.store(true, Ordering::SeqCst);
+
+        // Simulate Sleep/Hibernate resume and session unlock messages
+        let power_ret = unsafe {
+            SendMessageW(
+                mgr.hwnd as HWND,
+                WM_POWERBROADCAST,
+                PBT_APMRESUMEAUTOMATIC as WPARAM,
+                0,
+            )
+        };
+        assert_eq!(power_ret, 1);
+
+        let wts_ret = unsafe {
+            SendMessageW(
+                mgr.hwnd as HWND,
+                WM_WTSSESSION_CHANGE,
+                WTS_SESSION_UNLOCK as WPARAM,
+                0,
+            )
+        };
+        assert_eq!(wts_ret, 0);
+
+        // Round-trip a command to guarantee posted WM_APP_REHOOK messages were processed
+        assert!(
+            mgr.enable_ll_hook_fallback(true)
+                .expect("IPC should remain responsive")
+        );
+        assert!(!SNAPSHOT_DOWN_SEEN.load(Ordering::SeqCst));
+        assert!(!SNAPSHOT_SWALLOWED.load(Ordering::SeqCst));
+
+        // Registered PrintScreen spec must still be intact in LL_HOOK_SPECS
+        assert!(
+            mgr.unregister(2003)
+                .expect("unregister should still find spec")
+        );
+        drop(mgr);
     }
 }
