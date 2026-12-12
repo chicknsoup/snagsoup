@@ -1532,8 +1532,10 @@ impl SelectionOverlayView {
                 if let Some(ref imgs) = images {
                     drop_overlay_images(imgs, None, cx);
                 }
-                if let Some(ref h) = handles {
-                    close_all_overlays(h, hw, cx);
+                // Hide overlay HWNDs first so the desktop is clean for the initial WGC frame,
+                // then open the Mini Recording HUD before removing the GPUI overlay windows.
+                for &hwnd in hw.borrow().iter() {
+                    let _ = hide_window_hwnd(hwnd);
                 }
                 if let Some(ref cb) = on_vid {
                     cb(
@@ -1545,6 +1547,9 @@ impl SelectionOverlayView {
                         },
                         cx,
                     );
+                }
+                if let Some(ref h) = handles {
+                    close_all_overlays(h, hw, cx);
                 }
             });
         })

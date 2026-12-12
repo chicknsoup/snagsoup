@@ -34,10 +34,17 @@ pub struct LiveRecordingHudView {
     pub paused: bool,
     pub pulse_on: bool,
     pub status_error: Option<String>,
+    hidden_hwnds: Vec<isize>,
+    prev_external_fg: Option<isize>,
 }
 
 impl LiveRecordingHudView {
-    pub fn new(request: VideoRecordRequest, output_path: PathBuf) -> Self {
+    pub fn new(
+        request: VideoRecordRequest,
+        output_path: PathBuf,
+        hidden_hwnds: Vec<isize>,
+        prev_external_fg: Option<isize>,
+    ) -> Self {
         let cfg = LiveRecordConfig {
             region: request.global_rect,
             hmonitor: request.hmonitor,
@@ -60,6 +67,8 @@ impl LiveRecordingHudView {
             paused: false,
             pulse_on: true,
             status_error,
+            hidden_hwnds,
+            prev_external_fg,
         }
     }
 
@@ -108,6 +117,7 @@ impl LiveRecordingHudView {
         window.remove_window();
 
         let Some(out_path) = finalized_path else {
+            crate::finish_cancelled_transient_flow(&self.hidden_hwnds, self.prev_external_fg, cx);
             return;
         };
 
@@ -176,7 +186,7 @@ impl LiveRecordingHudView {
         }
     }
 
-    fn cancel_recording(&mut self, window: &mut Window) {
+    fn cancel_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(rec) = self.recorder.take() {
             rec.cancel();
         } else {
@@ -188,6 +198,7 @@ impl LiveRecordingHudView {
             let _ = hide_window_hwnd(hwnd);
         }
         window.remove_window();
+        crate::finish_cancelled_transient_flow(&self.hidden_hwnds, self.prev_external_fg, cx);
     }
 }
 
@@ -323,8 +334,8 @@ impl Render for LiveRecordingHudView {
                             .rounded(px(5.0))
                             .bg(rgb(0x4B5563))
                             .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, _cx| {
-                                this.cancel_recording(window);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.cancel_recording(window, cx);
                             }))
                             .child("✕"),
                     ),
@@ -363,6 +374,8 @@ fn compute_hud_physical_origin(
 /// and open the topmost capture-excluded Floating Mini Recording HUD.
 pub fn open_live_recording_hud(
     request: VideoRecordRequest,
+    hidden_hwnds: Vec<isize>,
+    prev_external_fg: Option<isize>,
     cx: &mut App,
 ) -> Option<WindowHandle<LiveRecordingHudView>> {
     let dir = capture_storage_dir();
@@ -470,7 +483,7 @@ pub fn open_live_recording_hud(
                 })
                 .detach();
 
-                LiveRecordingHudView::new(request, output_path)
+                LiveRecordingHudView::new(request, output_path, hidden_hwnds, prev_external_fg)
             })
         },
     )

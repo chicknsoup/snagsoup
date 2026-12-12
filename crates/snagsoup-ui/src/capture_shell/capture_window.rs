@@ -1267,6 +1267,7 @@ impl Render for CapturePreferencesView {
                                     ThemeMode::Light
                                 }));
                                 window.remove_window();
+                                crate::clear_active_prefs_window_and_check_exit(cx);
                             })),
                     )
                     .child(
@@ -1287,6 +1288,7 @@ impl Render for CapturePreferencesView {
                                     cb(&this.draft, cx);
                                 }
                                 window.remove_window();
+                                crate::clear_active_prefs_window_and_check_exit(cx);
                             })),
                     ),
             );
@@ -1417,8 +1419,9 @@ impl Render for AboutDialogView {
                     .child(
                         Button::new("about-ok-btn", "   OK   ")
                             .variant(ButtonVariant::Primary)
-                            .on_click(|_, window, _| {
+                            .on_click(|_, window, cx| {
                                 window.remove_window();
+                                crate::clear_active_about_window_and_check_exit(cx);
                             }),
                     ),
             )

@@ -21,15 +21,15 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gpui::{
-    App, AppContext, Application, AssetSource, Bounds, RenderImage, SharedString, TitlebarOptions,
-    Window, WindowBounds, WindowHandle, WindowOptions, px, size,
+    App, AppContext, Application, AssetSource, Bounds, QuitMode, RenderImage, SharedString,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, px, size,
 };
 
 /// 4-component build version string (`x.x.x.x`).
-pub const APP_VERSION_FULL: &str = "1.4.3.1";
+pub const APP_VERSION_FULL: &str = "1.4.3.2";
 
 /// Canonical application window title (`SnagSoup vx.x.x.x`).
-pub const APP_TITLE: &str = "SnagSoup v1.4.3.1";
+pub const APP_TITLE: &str = "SnagSoup v1.4.3.2";
 
 /// Standard native Windows 11 titlebar configuration displaying `[Emerald S Icon] SnagSoup v1.0.0.0`.
 pub fn default_titlebar_options() -> TitlebarOptions {
@@ -708,6 +708,11 @@ pub fn open_or_focus_preferences_window(tab: PreferencesTab, cx: &mut App) {
             if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
             }
+            window.on_window_should_close(cx, |_window, cx| {
+                ACTIVE_PREFS_WINDOW.with(|cell| *cell.borrow_mut() = None);
+                exit_or_handoff_if_no_ui_windows(cx);
+                true
+            });
             cx.new(move |_| {
                 CapturePreferencesView::new(tab).with_on_saved(|saved_prefs, cx| {
                     ACTIVE_CAPTURE_WINDOW.with(|cell| {
@@ -779,6 +784,11 @@ pub fn open_or_focus_about_window(cx: &mut App) {
             if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
             }
+            window.on_window_should_close(cx, |_window, cx| {
+                ACTIVE_ABOUT_WINDOW.with(|cell| *cell.borrow_mut() = None);
+                exit_or_handoff_if_no_ui_windows(cx);
+                true
+            });
             cx.new(|_| AboutDialogView::new())
         },
     ) {
@@ -808,13 +818,17 @@ impl AssetSource for SnagAssets {
 }
 
 /// Construct a GPUI `Application` backed by Windows DirectX 11 (`gpui_windows`)
-/// with [`SnagAssets`] pre-registered.
+/// with [`SnagAssets`] pre-registered and [`QuitMode::Explicit`] so transient window
+/// handoffs (e.g. Selection Overlay -> Mini Recording HUD -> Editor) never trigger
+/// GPUI's automatic `LastWindowClosed` `PostQuitMessage(0)`.
 pub fn create_application() -> Application {
     let platform = Rc::new(
         gpui_windows::WindowsPlatform::new(false)
             .expect("failed to initialize GPUI Windows DX11 platform"),
     );
-    Application::with_platform(platform).with_assets(SnagAssets)
+    Application::with_platform(platform)
+        .with_assets(SnagAssets)
+        .with_quit_mode(QuitMode::Explicit)
 }
 
 /// Open or focus the singleton GPUI Editor / Library Window, optionally loading `initial_file`.
@@ -1113,14 +1127,76 @@ pub fn open_editor_with_video(mp4_path: PathBuf, cx: &mut App) {
 
 /// Launch the Floating Mini Recording HUD and start live screen recording for `req`.
 pub fn start_live_video_recording_flow(req: VideoRecordRequest, cx: &mut App) {
+    start_live_video_recording_flow_with_restore(req, Vec::new(), None, cx);
+}
+
+/// Launch the Floating Mini Recording HUD and start live screen recording for `req`,
+/// preserving `hidden_hwnds` / `prev_external_fg` so cancelling the recording restores
+/// hidden SnagSoup windows or hands off cleanly to Tier-0 `--tray` / quits when idle.
+pub fn start_live_video_recording_flow_with_restore(
+    req: VideoRecordRequest,
+    hidden_hwnds: Vec<isize>,
+    prev_external_fg: Option<isize>,
+    cx: &mut App,
+) {
     snagsoup_capture::release_wgc_pools();
-    let hud_handle = open_live_recording_hud(req, cx);
+    let hud_handle = open_live_recording_hud(req, hidden_hwnds, prev_external_fg, cx);
     ACTIVE_RECORDING_HUD.with(|cell| *cell.borrow_mut() = hud_handle);
 }
 
 /// Clear the tracked Floating Mini Recording HUD handle once recording stops or is cancelled.
 pub(crate) fn clear_active_recording_hud() {
     ACTIVE_RECORDING_HUD.with(|cell| *cell.borrow_mut() = None);
+}
+
+/// Restore any hidden SnagSoup windows after cancelling a capture/recording, and if no UI
+/// windows remain visible, hand off to Tier-0 `--tray` (when `close_to_tray` is enabled)
+/// or quit cleanly so the process is never left windowless.
+pub(crate) fn finish_cancelled_transient_flow(
+    hidden_hwnds: &[isize],
+    prev_external_fg: Option<isize>,
+    cx: &mut App,
+) {
+    if let Some(prev_fg) = prev_external_fg {
+        for &hwnd in hidden_hwnds {
+            let _ = snagsoup_ui_huds::show_window_noactivate_hwnd(hwnd);
+        }
+        let _ = snagsoup_ui_huds::focus_external_hwnd(prev_fg);
+    } else {
+        for &hwnd in hidden_hwnds {
+            let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+        }
+    }
+    snagsoup_capture::release_wgc_pools();
+    if hidden_hwnds.is_empty() && !has_other_visible_ui_windows(cx, false, false) {
+        if CapturePreferences::load_or_default().close_to_tray {
+            handoff_to_tier0_tray(cx);
+        } else {
+            quit_snagsoup_application(cx);
+        }
+    }
+}
+
+/// Check whether closing a secondary dialog (`Preferences` / `About`) left no visible UI
+/// windows open, and if so, hand off to Tier-0 `--tray` or quit cleanly.
+pub(crate) fn exit_or_handoff_if_no_ui_windows(cx: &mut App) {
+    if !APP_EXITING.with(|c| c.get()) && !has_other_visible_ui_windows(cx, false, false) {
+        if CapturePreferences::load_or_default().close_to_tray {
+            handoff_to_tier0_tray(cx);
+        } else {
+            quit_snagsoup_application(cx);
+        }
+    }
+}
+
+pub(crate) fn clear_active_prefs_window_and_check_exit(cx: &mut App) {
+    ACTIVE_PREFS_WINDOW.with(|cell| *cell.borrow_mut() = None);
+    exit_or_handoff_if_no_ui_windows(cx);
+}
+
+pub(crate) fn clear_active_about_window_and_check_exit(cx: &mut App) {
+    ACTIVE_ABOUT_WINDOW.with(|cell| *cell.borrow_mut() = None);
+    exit_or_handoff_if_no_ui_windows(cx);
 }
 
 /// Execute a capture preset: fullscreen immediate capture or interactive `SelectionOverlayView`,
@@ -1231,11 +1307,13 @@ fn run_preset_immediate(
                     let _ = snagsoup_ui_huds::restore_and_focus_hwnd(first_hwnd);
                 }
                 snagsoup_capture::release_wgc_pools();
-                if hidden_for_deliver.is_empty()
-                    && !has_other_visible_ui_windows(cx, false, false)
-                    && CapturePreferences::load_or_default().close_to_tray
+                if hidden_for_deliver.is_empty() && !has_other_visible_ui_windows(cx, false, false)
                 {
-                    handoff_to_tier0_tray(cx);
+                    if CapturePreferences::load_or_default().close_to_tray {
+                        handoff_to_tier0_tray(cx);
+                    } else {
+                        quit_snagsoup_application(cx);
+                    }
                 }
             }
             QuickCaptureOutcome::QuickSaveAs => {
@@ -1290,9 +1368,12 @@ fn run_preset_immediate(
                         }
                         if hidden_after_save.is_empty()
                             && !has_other_visible_ui_windows(cx, false, false)
-                            && CapturePreferences::load_or_default().close_to_tray
                         {
-                            handoff_to_tier0_tray(cx);
+                            if CapturePreferences::load_or_default().close_to_tray {
+                                handoff_to_tier0_tray(cx);
+                            } else {
+                                quit_snagsoup_application(cx);
+                            }
                         }
                     });
                 })
@@ -1368,32 +1449,22 @@ fn run_preset_immediate(
             }
         }
     } else {
+        let hidden_for_video = hidden_hwnds.clone();
         open_selection_overlay_window_with_quick_actions(
             cx,
             include_cursor,
             start_in_video_mode,
             deliver,
-            |req, cx| {
-                start_live_video_recording_flow(req, cx);
+            move |req, cx| {
+                start_live_video_recording_flow_with_restore(
+                    req,
+                    hidden_for_video.clone(),
+                    prev_external_fg,
+                    cx,
+                );
             },
             move |cx| {
-                if let Some(prev_fg) = prev_external_fg {
-                    for &hwnd in &hidden_hwnds {
-                        let _ = snagsoup_ui_huds::show_window_noactivate_hwnd(hwnd);
-                    }
-                    let _ = snagsoup_ui_huds::focus_external_hwnd(prev_fg);
-                } else {
-                    for &hwnd in &hidden_hwnds {
-                        let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
-                    }
-                }
-                snagsoup_capture::release_wgc_pools();
-                if hidden_hwnds.is_empty()
-                    && !has_other_visible_ui_windows(cx, false, false)
-                    && CapturePreferences::load_or_default().close_to_tray
-                {
-                    handoff_to_tier0_tray(cx);
-                }
+                finish_cancelled_transient_flow(&hidden_hwnds, prev_external_fg, cx);
             },
         );
     }
@@ -1448,7 +1519,11 @@ pub fn run_oneclick_window(initial_mode: ThemeMode) {
                 titlebar: Some(default_titlebar_options()),
                 ..Default::default()
             },
-            |_, cx| {
+            |window, cx| {
+                window.on_window_should_close(cx, |_window, cx| {
+                    exit_or_handoff_if_no_ui_windows(cx);
+                    true
+                });
                 cx.new(|_| {
                     OneClickWidget::new()
                         .with_on_capture(|window, cx| {
@@ -1504,10 +1579,10 @@ mod tests {
 
     #[test]
     fn app_title_and_titlebar_options_format() {
-        assert_eq!(APP_VERSION_FULL, "1.4.3.1");
-        assert_eq!(APP_TITLE, "SnagSoup v1.4.3.1");
+        assert_eq!(APP_VERSION_FULL, "1.4.3.2");
+        assert_eq!(APP_TITLE, "SnagSoup v1.4.3.2");
         let tb = default_titlebar_options();
         assert!(!tb.appears_transparent);
-        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.3.1"));
+        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.3.2"));
     }
 }
