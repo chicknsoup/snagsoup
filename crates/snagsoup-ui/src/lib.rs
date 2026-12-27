@@ -26,10 +26,10 @@ use gpui::{
 };
 
 /// 4-component build version string (`x.x.x.x`).
-pub const APP_VERSION_FULL: &str = "1.4.3.2";
+pub const APP_VERSION_FULL: &str = "1.4.3.3";
 
 /// Canonical application window title (`SnagSoup vx.x.x.x`).
-pub const APP_TITLE: &str = "SnagSoup v1.4.3.2";
+pub const APP_TITLE: &str = "SnagSoup v1.4.3.3";
 
 /// Standard native Windows 11 titlebar configuration displaying `[Emerald S Icon] SnagSoup v1.0.0.0`.
 pub fn default_titlebar_options() -> TitlebarOptions {
@@ -831,6 +831,35 @@ pub fn create_application() -> Application {
         .with_quit_mode(QuitMode::Explicit)
 }
 
+/// Compute initial Editor window bounds centered strictly inside the primary monitor's
+/// usable work area (`MONITORINFO.rcWork`, excluding taskbar & AppBar docks like `SoupDock.exe`).
+fn compute_editor_work_area_bounds(cx: &App) -> Bounds<gpui::Pixels> {
+    if let Ok(topo) = snagsoup_win_platform::dpi::enumerate_monitors() {
+        if let Some(mon) = topo.primary_monitor() {
+            let scale = mon.scale_factor.max(0.5);
+            // Reserve ~44 logical px vertical headroom for the native Win32 titlebar + frame
+            // so the outer window never overflows under a top/bottom dock on open.
+            let chrome_h_phys = (44.0 * scale).round() as i32;
+            let max_client_h = (mon.work_area.height() - chrome_h_phys).max(320);
+            let desired_w = (1240.0 * scale).round() as i32;
+            let desired_h = ((780.0 * scale).round() as i32).min(max_client_h);
+            let rect = snagsoup_ui_huds::compute_work_area_centered_rect(
+                mon.work_area,
+                desired_w,
+                desired_h,
+            );
+            return Bounds::new(
+                gpui::point(px(rect.left as f32 / scale), px(rect.top as f32 / scale)),
+                size(
+                    px(rect.width() as f32 / scale),
+                    px(rect.height() as f32 / scale),
+                ),
+            );
+        }
+    }
+    Bounds::centered(None, size(px(1240.0), px(780.0)), cx)
+}
+
 /// Open or focus the singleton GPUI Editor / Library Window, optionally loading `initial_file`.
 pub fn open_or_focus_editor_window(initial_file: Option<PathBuf>, cx: &mut App) {
     let existing_ok = ACTIVE_EDITOR_WINDOW.with(|cell| {
@@ -852,6 +881,7 @@ pub fn open_or_focus_editor_window(initial_file: Option<PathBuf>, cx: &mut App) 
                     }
                     if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                         let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+                        let _ = snagsoup_ui_huds::clamp_window_to_work_area(hwnd);
                     }
                     window.activate_window();
                     cx.notify();
@@ -868,7 +898,7 @@ pub fn open_or_focus_editor_window(initial_file: Option<PathBuf>, cx: &mut App) 
         return;
     }
 
-    let bounds = Bounds::centered(None, size(px(1240.0), px(780.0)), cx);
+    let bounds = compute_editor_work_area_bounds(cx);
     if let Ok(handle) = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -881,6 +911,7 @@ pub fn open_or_focus_editor_window(initial_file: Option<PathBuf>, cx: &mut App) 
             window.activate_window();
             if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+                let _ = snagsoup_ui_huds::clamp_window_to_work_area(hwnd);
             }
             window.on_window_should_close(cx, |_window, cx| {
                 ACTIVE_EDITOR_WINDOW.with(|cell| *cell.borrow_mut() = None);
@@ -1059,6 +1090,7 @@ pub fn open_editor_with_capture_objects(
                     }
                     if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                         let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+                        let _ = snagsoup_ui_huds::clamp_window_to_work_area(hwnd);
                     }
                     window.activate_window();
                     cx.notify();
@@ -1078,7 +1110,7 @@ pub fn open_editor_with_capture_objects(
     let Some((bmp, cursor_obj, extra_objects)) = bmp_slot else {
         return;
     };
-    let bounds = Bounds::centered(None, size(px(1240.0), px(780.0)), cx);
+    let bounds = compute_editor_work_area_bounds(cx);
     if let Ok(handle) = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -1091,6 +1123,7 @@ pub fn open_editor_with_capture_objects(
             window.activate_window();
             if let Some(hwnd) = snagsoup_ui_huds::extract_hwnd(window) {
                 let _ = snagsoup_ui_huds::restore_and_focus_hwnd(hwnd);
+                let _ = snagsoup_ui_huds::clamp_window_to_work_area(hwnd);
             }
             window.on_window_should_close(cx, |_window, cx| {
                 ACTIVE_EDITOR_WINDOW.with(|cell| *cell.borrow_mut() = None);
@@ -1579,10 +1612,10 @@ mod tests {
 
     #[test]
     fn app_title_and_titlebar_options_format() {
-        assert_eq!(APP_VERSION_FULL, "1.4.3.2");
-        assert_eq!(APP_TITLE, "SnagSoup v1.4.3.2");
+        assert_eq!(APP_VERSION_FULL, "1.4.3.3");
+        assert_eq!(APP_TITLE, "SnagSoup v1.4.3.3");
         let tb = default_titlebar_options();
         assert!(!tb.appears_transparent);
-        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.3.2"));
+        assert_eq!(tb.title.as_deref(), Some("SnagSoup v1.4.3.3"));
     }
 }

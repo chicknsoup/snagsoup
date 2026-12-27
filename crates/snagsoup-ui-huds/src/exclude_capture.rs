@@ -3,11 +3,15 @@
 //! automatically excluded from screen captures and recorded MP4s.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use snagsoup_win_platform::dpi::PhysicalRect;
 use std::mem::size_of;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{GetLastError, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlush, DwmSetWindowAttribute,
+};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::System::Threading::{
     AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId,
@@ -20,11 +24,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, FindWindowW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
     GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow,
-    SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE,
-    WM_CANCELMODE, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    IsWindowVisible, IsZoomed, PostMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow,
+    WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+    WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
+    WS_POPUP, WS_THICKFRAME,
 };
 
 pub const WDA_NONE: u32 = 0x0000_0000;
@@ -427,6 +432,85 @@ pub fn get_cursor_physical_pos() -> Option<(i32, i32)> {
     if ok != 0 { Some((pt.x, pt.y)) } else { None }
 }
 
+/// Compute a physical window rectangle of size `(desired_w, desired_h)` clamped to and centered
+/// inside `work_area` (excluding taskbar and AppBar docks such as `SoupDock.exe`).
+pub fn compute_work_area_centered_rect(
+    work_area: PhysicalRect,
+    desired_w: i32,
+    desired_h: i32,
+) -> PhysicalRect {
+    let avail_w = work_area.width().max(1);
+    let avail_h = work_area.height().max(1);
+    let w = desired_w.clamp(1, avail_w);
+    let h = desired_h.clamp(1, avail_h);
+    let left = work_area.left + (avail_w - w) / 2;
+    let top = work_area.top + (avail_h - h) / 2;
+    PhysicalRect::new(left, top, left + w, top + h)
+}
+
+/// Clamp an existing outer window rectangle `rect` so it fits completely inside `work_area`
+/// without overlapping taskbars or AppBar docks.
+pub fn clamp_rect_to_work_area(rect: PhysicalRect, work_area: PhysicalRect) -> PhysicalRect {
+    let avail_w = work_area.width().max(1);
+    let avail_h = work_area.height().max(1);
+    let w = rect.width().clamp(1, avail_w);
+    let h = rect.height().clamp(1, avail_h);
+    let max_left = (work_area.right - w).max(work_area.left);
+    let max_top = (work_area.bottom - h).max(work_area.top);
+    let left = rect.left.clamp(work_area.left, max_left);
+    let top = rect.top.clamp(work_area.top, max_top);
+    PhysicalRect::new(left, top, left + w, top + h)
+}
+
+/// Ensure a non-maximized, non-minimized Win32 window's full outer rectangle (`GetWindowRect`,
+/// including titlebar and borders) sits strictly within its monitor's usable work area
+/// (`MONITORINFO.rcWork`, which excludes Windows Taskbar and registered AppBars like `SoupDock.exe`).
+pub fn clamp_window_to_work_area(hwnd: isize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let w = hwnd as HWND;
+    unsafe {
+        if IsWindow(w) == 0 || IsIconic(w) != 0 || IsZoomed(w) != 0 {
+            return false;
+        }
+        let hmon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        if hmon.is_null() {
+            return false;
+        }
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hmon, &mut mi) == 0 {
+            return false;
+        }
+        let mut rc: RECT = std::mem::zeroed();
+        if GetWindowRect(w, &mut rc) == 0 {
+            return false;
+        }
+        let cur = PhysicalRect::new(rc.left, rc.top, rc.right, rc.bottom);
+        let work = PhysicalRect::new(
+            mi.rcWork.left,
+            mi.rcWork.top,
+            mi.rcWork.right,
+            mi.rcWork.bottom,
+        );
+        let clamped = clamp_rect_to_work_area(cur, work);
+        if clamped != cur {
+            SetWindowPos(
+                w,
+                null_mut(),
+                clamped.left,
+                clamped.top,
+                clamped.width(),
+                clamped.height(),
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            ) != 0
+        } else {
+            true
+        }
+    }
+}
+
 /// Enable or disable capture exclusion (`WDA_EXCLUDEFROMCAPTURE`) on a top-level `HWND`.
 pub fn set_window_exclude_from_capture(hwnd: isize, exclude: bool) -> Result<(), u32> {
     let affinity = if exclude {
@@ -461,6 +545,36 @@ mod tests {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WNDCLASSW, WS_POPUP,
     };
+
+    #[test]
+    fn work_area_centering_and_clamping_avoids_docks_and_small_screens() {
+        // 1920x1080 screen with a 72px bottom dock (e.g. SoupDock.exe) and 32px top bar
+        let work = PhysicalRect::new(0, 32, 1920, 1008);
+        let centered = compute_work_area_centered_rect(work, 1240, 780);
+        assert!(centered.left >= work.left && centered.right <= work.right);
+        assert!(centered.top >= work.top && centered.bottom <= work.bottom);
+        assert_eq!(centered.width(), 1240);
+        assert_eq!(centered.height(), 780);
+
+        // Window larger than work area shrinks to fit inside work area
+        let small_work = PhysicalRect::new(0, 40, 1366, 700);
+        let shrunk = compute_work_area_centered_rect(small_work, 1600, 900);
+        assert_eq!(shrunk, small_work);
+
+        // Existing window partially hidden under bottom dock gets shifted up into work area
+        let under_dock = PhysicalRect::new(300, 300, 1540, 1060);
+        let clamped = clamp_rect_to_work_area(under_dock, work);
+        assert_eq!(clamped.width(), 1240);
+        assert_eq!(clamped.height(), 760);
+        assert_eq!(clamped.bottom, work.bottom);
+        assert!(clamped.top >= work.top);
+
+        // Multi-monitor negative coordinates (left monitor with left dock)
+        let left_work = PhysicalRect::new(-1840, 0, 0, 1040);
+        let shifted = clamp_rect_to_work_area(PhysicalRect::new(-1920, 20, -680, 1080), left_work);
+        assert!(shifted.left >= left_work.left && shifted.right <= left_work.right);
+        assert!(shifted.top >= left_work.top && shifted.bottom <= left_work.bottom);
+    }
 
     #[test]
     fn wda_exclude_from_capture_roundtrip_on_top_level_hwnd() {

@@ -428,6 +428,8 @@ pub struct EditorShellState {
     pub pending_fit_canvas: bool,
     pub copy_feedback_active: bool,
     pub copy_feedback_seq: u64,
+    pub copy_path_feedback_active: bool,
+    pub copy_path_feedback_seq: u64,
     pub hover_local_pos: Option<(f32, f32)>,
 }
 
@@ -500,6 +502,8 @@ impl Default for EditorShellState {
             pending_fit_canvas: true,
             copy_feedback_active: false,
             copy_feedback_seq: 0,
+            copy_path_feedback_active: false,
+            copy_path_feedback_seq: 0,
             hover_local_pos: None,
         }
     }
@@ -1836,6 +1840,45 @@ impl EditorShellState {
     pub fn clear_copy_feedback_if_seq(&mut self, seq: u64) -> bool {
         if self.copy_feedback_active && self.copy_feedback_seq == seq {
             self.copy_feedback_active = false;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Return the full path string of the currently selected/edited file, if saved on disk.
+    pub fn active_file_path_string(&self) -> Option<String> {
+        self.active_path.as_ref().map(|p| p.display().to_string())
+    }
+
+    /// Copy the full file path of the currently selected/edited file to the Windows Clipboard.
+    pub fn copy_active_path_to_clipboard(&mut self) -> Result<String, String> {
+        let Some(path_str) = self.active_file_path_string() else {
+            return Err("No file path yet — save capture first".to_string());
+        };
+        snagsoup_win_platform::clipboard::write_text_to_clipboard(&path_str)
+            .map_err(|e| format!("Copy path failed: {e}"))?;
+        self.status_message = format!("Copied path: {path_str}");
+        Ok(path_str)
+    }
+
+    /// Activate temporary `"Path Copied"` button state and return its monotonic sequence token.
+    pub fn activate_copy_path_feedback(&mut self) -> u64 {
+        self.copy_path_feedback_seq = self.copy_path_feedback_seq.wrapping_add(1);
+        self.copy_path_feedback_active = true;
+        self.copy_path_feedback_seq
+    }
+
+    /// Copy the active file's full path to Clipboard and activate temporary `"Path Copied"` state.
+    pub fn trigger_copy_active_path_with_feedback(&mut self) -> Result<u64, String> {
+        self.copy_active_path_to_clipboard()?;
+        Ok(self.activate_copy_path_feedback())
+    }
+
+    /// Revert `"Path Copied"` back to `"Copy Path"` if no newer click occurred since `seq`.
+    pub fn clear_copy_path_feedback_if_seq(&mut self, seq: u64) -> bool {
+        if self.copy_path_feedback_active && self.copy_path_feedback_seq == seq {
+            self.copy_path_feedback_active = false;
             true
         } else {
             false
@@ -5681,6 +5724,8 @@ impl Render for EditorShellView {
             );
 
         // Bottom Status & Zoom Bar
+        let active_path_full = self.state.active_file_path_string();
+        let copy_path_copied = self.state.copy_path_feedback_active;
         let status_bar = div()
             .flex()
             .flex_row()
@@ -5704,6 +5749,52 @@ impl Render for EditorShellView {
                     .child(format!("Canvas: {canvas_w} × {canvas_h} px"))
                     .child(format!("Objects: {obj_count}"))
                     .child(format!("Effects: {}", self.state.applied_effects_count))
+                    .child(
+                        Button::new(
+                            "status-copy-path",
+                            if copy_path_copied {
+                                "Path Copied"
+                            } else {
+                                "Copy Path"
+                            },
+                        )
+                        .icon(if copy_path_copied {
+                            SnagIcon::Check
+                        } else {
+                            SnagIcon::Copy
+                        })
+                        .disabled(active_path_full.is_none())
+                        .variant(if copy_path_copied {
+                            ButtonVariant::Success
+                        } else {
+                            ButtonVariant::Ghost
+                        })
+                        .tooltip(
+                            "Copy Full File Path (Ctrl+Shift+C)",
+                            active_path_full.clone().map(SharedString::from),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            match this.state.trigger_copy_active_path_with_feedback() {
+                                Ok(seq) => {
+                                    cx.spawn(async move |weak, cx| {
+                                        cx.background_executor()
+                                            .timer(std::time::Duration::from_millis(2000))
+                                            .await;
+                                        let _ = weak.update(cx, |view, cx| {
+                                            if view.state.clear_copy_path_feedback_if_seq(seq) {
+                                                cx.notify();
+                                            }
+                                        });
+                                    })
+                                    .detach();
+                                }
+                                Err(err) => {
+                                    this.state.status_message = err;
+                                }
+                            }
+                            cx.notify();
+                        })),
+                    )
                     .child(div().truncate().child(self.state.status_message.clone())),
             )
             .child(
@@ -6090,6 +6181,27 @@ impl Render for EditorShellView {
                             this.state.status_message = "Deleted selected object(s)".to_string();
                             cx.notify();
                         }
+                    }
+                    "c" if ctrl && shift => {
+                        match this.state.trigger_copy_active_path_with_feedback() {
+                            Ok(seq) => {
+                                cx.spawn(async move |weak, cx| {
+                                    cx.background_executor()
+                                        .timer(std::time::Duration::from_millis(2000))
+                                        .await;
+                                    let _ = weak.update(cx, |view, cx| {
+                                        if view.state.clear_copy_path_feedback_if_seq(seq) {
+                                            cx.notify();
+                                        }
+                                    });
+                                })
+                                .detach();
+                            }
+                            Err(err) => {
+                                this.state.status_message = err;
+                            }
+                        }
+                        cx.notify();
                     }
                     "c" if ctrl => {
                         if this.state.magic_wand.active_mask.is_some() {
@@ -6969,6 +7081,34 @@ impl Render for EditorShellView {
                             })),
                     )
                     .child(
+                        Button::new("share-copy-path", "Copy File Path")
+                            .disabled(self.state.active_path.is_none())
+                            .variant(ButtonVariant::Ghost)
+                            .align_left()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                match this.state.trigger_copy_active_path_with_feedback() {
+                                    Ok(seq) => {
+                                        cx.spawn(async move |weak, cx| {
+                                            cx.background_executor()
+                                                .timer(std::time::Duration::from_millis(2000))
+                                                .await;
+                                            let _ = weak.update(cx, |view, cx| {
+                                                if view.state.clear_copy_path_feedback_if_seq(seq) {
+                                                    cx.notify();
+                                                }
+                                            });
+                                        })
+                                        .detach();
+                                    }
+                                    Err(err) => {
+                                        this.state.status_message = err;
+                                    }
+                                }
+                                this.state.show_share_menu = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
                         div()
                             .my(px(2.0))
                             .h(px(1.0))
@@ -7704,6 +7844,22 @@ mod tests {
         // Timer from latest click 2 cleanly reverts back to `Copy All`
         assert!(st.clear_copy_feedback_if_seq(seq2));
         assert!(!st.copy_feedback_active);
+
+        // 4. `Copy Path` feedback + active_path validation
+        assert!(st.active_file_path_string().is_none());
+        assert!(st.copy_active_path_to_clipboard().is_err());
+        let sample_path = std::env::temp_dir().join("snagsoup_copy_path_test.snagx");
+        st.active_path = Some(sample_path.clone());
+        assert_eq!(
+            st.active_file_path_string().as_deref(),
+            Some(sample_path.display().to_string().as_str())
+        );
+        let pseq1 = st.activate_copy_path_feedback();
+        assert!(st.copy_path_feedback_active);
+        let pseq2 = st.activate_copy_path_feedback();
+        assert!(!st.clear_copy_path_feedback_if_seq(pseq1));
+        assert!(st.clear_copy_path_feedback_if_seq(pseq2));
+        assert!(!st.copy_path_feedback_active);
     }
 
     #[test]
