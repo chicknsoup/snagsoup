@@ -18,8 +18,8 @@ use gpui::{
 use snagsoup_library_export::{LibraryDb, LibraryItem, MediaType};
 use snagsoup_media::{LiveRecordConfig, LiveScreenRecorder};
 use snagsoup_ui_huds::{
-    extract_hwnd, format_mm_ss, hide_window_hwnd, position_window_physical,
-    set_window_exclude_from_capture,
+    RecordingBorderState, RecordingRegionBorder, extract_hwnd, format_mm_ss, hide_window_hwnd,
+    position_window_physical, set_window_exclude_from_capture,
 };
 use snagsoup_win_platform::dpi::{PhysicalPoint, PhysicalRect, enumerate_monitors};
 
@@ -34,6 +34,9 @@ pub struct LiveRecordingHudView {
     pub paused: bool,
     pub pulse_on: bool,
     pub status_error: Option<String>,
+    border: Option<RecordingRegionBorder>,
+    monitor_rect: Option<PhysicalRect>,
+    scale_factor: f32,
     hidden_hwnds: Vec<isize>,
     prev_external_fg: Option<isize>,
 }
@@ -42,6 +45,8 @@ impl LiveRecordingHudView {
     pub fn new(
         request: VideoRecordRequest,
         output_path: PathBuf,
+        monitor_rect: Option<PhysicalRect>,
+        scale_factor: f32,
         hidden_hwnds: Vec<isize>,
         prev_external_fg: Option<isize>,
     ) -> Self {
@@ -60,6 +65,12 @@ impl LiveRecordingHudView {
             Err(err) => (None, Some(err.to_string())),
         };
 
+        let border = if recorder.is_some() {
+            RecordingRegionBorder::show(request.global_rect, monitor_rect, scale_factor)
+        } else {
+            None
+        };
+
         Self {
             request,
             output_path,
@@ -67,6 +78,9 @@ impl LiveRecordingHudView {
             paused: false,
             pulse_on: true,
             status_error,
+            border,
+            monitor_rect,
+            scale_factor,
             hidden_hwnds,
             prev_external_fg,
         }
@@ -88,14 +102,23 @@ impl LiveRecordingHudView {
             if self.paused {
                 rec.resume();
                 self.paused = false;
+                if let Some(ref mut border) = self.border {
+                    border.set_state(RecordingBorderState::Recording);
+                }
             } else {
                 rec.pause();
                 self.paused = true;
+                if let Some(ref mut border) = self.border {
+                    border.set_state(RecordingBorderState::Paused);
+                }
             }
         }
     }
 
     pub fn finalize_and_open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mut border) = self.border.take() {
+            border.close();
+        }
         let finalized_path = if let Some(rec) = self.recorder.take() {
             match rec.stop() {
                 Ok(p) => Some(p),
@@ -178,15 +201,30 @@ impl LiveRecordingHudView {
             Ok(rec) => {
                 self.recorder = Some(rec);
                 self.status_error = None;
+                if let Some(ref mut border) = self.border {
+                    border.set_state(RecordingBorderState::Recording);
+                } else {
+                    self.border = RecordingRegionBorder::show(
+                        self.request.global_rect,
+                        self.monitor_rect,
+                        self.scale_factor,
+                    );
+                }
             }
             Err(err) => {
                 self.recorder = None;
                 self.status_error = Some(err.to_string());
+                if let Some(mut border) = self.border.take() {
+                    border.close();
+                }
             }
         }
     }
 
     fn cancel_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mut border) = self.border.take() {
+            border.close();
+        }
         if let Some(rec) = self.recorder.take() {
             rec.cancel();
         } else {
@@ -411,6 +449,8 @@ pub fn open_live_recording_hud(
     let hud_w_phys = (hud_w * mon_scale).round() as i32;
     let hud_h_phys = (hud_h * mon_scale).round() as i32;
 
+    let monitor_rect = target_mon.as_ref().map(|m| m.physical_rect);
+
     let (phys_x, phys_y) = if let Some(ref mon) = target_mon {
         compute_hud_physical_origin(
             request.global_rect,
@@ -483,7 +523,14 @@ pub fn open_live_recording_hud(
                 })
                 .detach();
 
-                LiveRecordingHudView::new(request, output_path, hidden_hwnds, prev_external_fg)
+                LiveRecordingHudView::new(
+                    request,
+                    output_path,
+                    monitor_rect,
+                    scale,
+                    hidden_hwnds,
+                    prev_external_fg,
+                )
             })
         },
     )

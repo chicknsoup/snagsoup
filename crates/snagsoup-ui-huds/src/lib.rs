@@ -8,6 +8,7 @@
 pub mod all_in_one_hud;
 pub mod exclude_capture;
 pub mod panoramic_hud;
+pub mod recording_border;
 pub mod recording_hud;
 pub mod video_from_images_view;
 
@@ -21,5 +22,8 @@ pub use exclude_capture::{
     show_window_noactivate_hwnd,
 };
 pub use panoramic_hud::{PanoramicHudView, ScrollSpeedStatus};
+pub use recording_border::{
+    BorderGeometry, RecordingBorderState, RecordingRegionBorder, compute_border_rects,
+};
 pub use recording_hud::{RecordingHudView, RecordingPhase, format_mm_ss};
 pub use video_from_images_view::{PresenterTool, SlideItem, VideoFromImagesView};
